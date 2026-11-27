@@ -1280,9 +1280,17 @@ function renderNotesList() {
     return;
   }
   for (const a of annots.filter((x) => pageVps[x.page]).sort((x, y) => annotOrder(x) - annotOrder(y))) {
-    const b = document.createElement("button");
-    b.className = "note-item";
-    b.style.setProperty("--c", a.color);
+    const item = document.createElement("div");
+    item.className = "note-item";
+    item.style.setProperty("--c", a.color);
+    const b = document.createElement("button"); // the entry itself: jumps to it
+    b.className = "note-open";
+    const del = document.createElement("button");
+    del.className = "note-del";
+    del.title = del.ariaLabel = a.type === "note" ? "Delete note" : "Delete highlight";
+    del.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 2h4M2.5 4h11M4 4l.7 9.2a1 1 0 0 0 1 .8h4.6a1 1 0 0 0 1-.8L12 4M6.5 6.5v5M9.5 6.5v5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    del.onclick = () => deleteWithUndo(a.id);
+    item.append(b, del);
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = `Page ${a.page} · ${a.type === "note" ? "Note" : "Highlight"}`;
@@ -1300,8 +1308,22 @@ function renderNotesList() {
       b.append(c);
     }
     b.onclick = () => goToAnnot(a.id);
-    list.append(b);
+    list.append(item);
   }
+}
+// Delete straight from the list, with a way back.
+function deleteWithUndo(id) {
+  const i = annots.findIndex((a) => a.id === id);
+  if (i < 0) return;
+  const gone = annots[i];
+  if (popId === id) { popId = null; $("annpop").hidden = true; }
+  removeAnnot(id);
+  const st = $("notes-saved"), undo = document.createElement("button");
+  undo.type = "button";
+  undo.className = "linkbtn";
+  undo.textContent = "Undo";
+  undo.onclick = () => { annots.splice(Math.min(i, annots.length), 0, gone); annotsChanged(); };
+  st.replaceChildren(`Deleted ${gone.type === "note" ? "a note" : "a highlight"}. `, undo);
 }
 function goToAnnot(id) {
   const el = viewer.querySelector(`[data-id="${id}"]`);
@@ -1328,7 +1350,8 @@ async function saveAnnots(key, items) {
       body: JSON.stringify({ version: 1, name: pdfName, updated: new Date().toISOString(), items }),
     });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    if (key === docKey) setSaved(items.length ? "Saved" : "");
+    // keep an "Undo" offer on screen until the next change replaces it
+    if (key === docKey && !$("notes-saved").querySelector(".linkbtn")) setSaved(items.length ? "Saved" : "");
   } catch {
     if (key === docKey) setSaved("Couldn't save your notes. They're kept while this window is open.");
   }

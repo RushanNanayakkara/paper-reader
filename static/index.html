@@ -197,7 +197,12 @@
   .notes-head button { padding: 2px 9px; }
   #notes-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
   .notes-empty { padding: 8px 6px; line-height: 1.55; font-size: 13px; }
-  .note-item { display: block; width: 100%; text-align: left; border-left: 4px solid var(--c); border-radius: 8px; padding: 8px 10px; line-height: 1.45; }
+  .note-item { position: relative; border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px; }
+  .note-item:hover { border-color: var(--muted); border-left-color: var(--c); }
+  .note-open { display: block; width: 100%; text-align: left; border: 0; border-radius: 0 8px 8px 0; padding: 8px 36px 8px 10px; line-height: 1.45; background: none; }
+  .note-del { position: absolute; top: 5px; right: 5px; padding: 4px 6px; line-height: 0; border-color: transparent; background: none; color: var(--muted); }
+  .note-del:hover, .note-del:focus-visible { color: #d93025; border-color: var(--line); background: var(--panel); }
+  .linkbtn { border: 0; padding: 0; background: none; color: var(--link); text-decoration: underline; font-size: inherit; }
   .note-item .meta { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
   .note-item .quote { font-style: italic; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .note-item .cmt { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -378,6 +383,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=21"></script>
+<script type="module" src="/static/app.js?v=23"></script>
 </body>
 </html>

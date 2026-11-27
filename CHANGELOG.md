@@ -5,6 +5,7 @@
 - **Highlights and notes for PDFs.** Drag across text to highlight it in one of five colours, add a comment to any
   highlight, or right-click a page to pin a note. A **Notes** panel lists them all in page order; click one to jump to it.
   Clicking a highlight opens it, with a button to read aloud from there.
+- Each entry in the Notes panel has a delete button, with **Undo**.
 - Notes save automatically in Paper Reader's data folder and come back when you open the same PDF again, even if it's
   renamed or moved. The PDF itself is never changed.
 - **Save annotated copy** (or Ctrl+S) writes your highlights and notes into a copy of the PDF as standard annotations,
