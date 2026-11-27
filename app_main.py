@@ -211,6 +211,11 @@ def main():
               "Close the other program and try again.")
         return 1
 
+    # Set before the server starts, so an early /api/quit can't arrive before there's a handler.
+    quit_event = threading.Event()
+    server.LAUNCH["mcp_command"] = mcp_command()
+    server.LAUNCH["on_quit"] = quit_event.set
+
     srv = None
     if not found:  # start our own server
         cfg = uvicorn.Config(server.app, host=server.HOST, port=server.PORT, log_level="warning",
@@ -227,10 +232,6 @@ def main():
         log(f"server started on {url} (version {server.VERSION})")
     else:
         log("already running; opening another window")
-
-    quit_event = threading.Event()
-    server.LAUNCH["mcp_command"] = mcp_command()
-    server.LAUNCH["on_quit"] = quit_event.set
 
     try:
         if args.server_only:
