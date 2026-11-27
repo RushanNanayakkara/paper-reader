@@ -1,0 +1,7 @@
+# Python 3.10–3.12 (the TTS stack doesn't support 3.13+ yet). Versions below are the tested set.
+kokoro-onnx==0.6.1
+onnxruntime==1.32.0
+fastapi==0.165.0
+pydantic==2.14.4
+uvicorn==0.54.0
+soundfile==0.14.0

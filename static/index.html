@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Reader</title>
+<style>
+  :root {
+    --bg: #eceae6; --panel: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #d9d6d0;
+    --accent: #c2410c; --accent-ink: #fff;
+    --hl-sentence: rgba(255, 214, 102, 0.28); --hl-line: rgba(255, 170, 0, 0.42); --hl-hover: rgba(37, 99, 235, 0.10);
+    --shadow: 0 6px 24px rgba(0,0,0,.12);
+    --paper: #fffdf9; --paper-ink: #1f2328; --paper-muted: #5c6168; --paper-rule: #e3dfd8; --code-bg: #f3f0ea; --link: #1d4ed8;
+    --hl-sent-md: rgba(255, 214, 102, 0.32); --hl-line-md: rgba(255, 170, 0, 0.30);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1b1d21; --panel: #26292e; --ink: #e8e6e3; --muted: #9aa0a6; --line: #3a3e45; --shadow: 0 6px 24px rgba(0,0,0,.45);
+      --paper: #222429; --paper-ink: #e6e3dd; --paper-muted: #a3a8ae; --paper-rule: #3a3e45; --code-bg: #2b2e34; --link: #8ab4f8;
+      --hl-sent-md: rgba(255, 200, 90, 0.14); --hl-line-md: rgba(255, 170, 0, 0.26); }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { width: max-content; min-width: 100%; } /* lets the header stay put when zoomed pages scroll sideways */
+  body { background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+  header {
+    position: sticky; top: 0; left: 0; width: 100vw; z-index: 10; display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  #filename { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  button, select, .btn {
+    font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover, .btn:hover { border-color: var(--muted); }
+  .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .primary:hover { filter: brightness(1.08); border-color: var(--accent); }
+  input[type=file] { display: none; }
+
+  .zoom { display: flex; gap: 4px; }
+  .zoom[hidden] { display: none; }
+  .zoom button { padding: 6px 10px; min-width: 34px; }
+  #zoomlabel { min-width: 58px; font-variant-numeric: tabular-nums; }
+  #zoomfit.on { border-color: var(--accent); color: var(--accent); }
+
+  #viewer { padding: 24px 16px 140px; display: flex; flex-direction: column; align-items: safe center; gap: 18px; width: max-content; min-width: 100%; }
+  .page { position: relative; width: var(--pagew, min(calc(100vw - 32px), 900px)); background: #fff; box-shadow: var(--shadow); }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  .overlay { position: absolute; inset: 0; }
+  .ln { position: absolute; border-radius: 3px; cursor: pointer; mix-blend-mode: multiply; }
+  .ln:hover { background: var(--hl-hover); }
+  .ln.sent { background: var(--hl-sentence); }
+  .ln.cur { background: var(--hl-line); box-shadow: 0 0 0 1px rgba(255,140,0,.35); }
+
+  /* ----- Markdown documents ----- */
+  .md {
+    position: relative; isolation: isolate;
+    width: min(calc(100vw - 32px), 44em);
+    font: calc(18px * var(--mdscale, 1)) / 1.7 Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    background: var(--paper); color: var(--paper-ink);
+    padding: 2.6em 3.2em 3.2em; border-radius: 4px; box-shadow: var(--shadow); overflow-wrap: break-word;
+  }
+  @media (max-width: 640px) { .md { padding: 1.4em 1.1em; } }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { line-height: 1.3; margin: 1.6em 0 .5em; font-weight: 650; }
+  .md h1 { font-size: 1.75em; margin-top: .2em; }
+  .md h2 { font-size: 1.4em; padding-bottom: .2em; border-bottom: 1px solid var(--paper-rule); }
+  .md h3 { font-size: 1.18em; }
+  .md h4, .md h5, .md h6 { font-size: 1em; }
+  .md p, .md ul, .md ol, .md blockquote, .md .table-wrap, .md pre, .md .math { margin: 0 0 1em; }
+  .md ul, .md ol { padding-left: 1.6em; }
+  .md li { margin: .25em 0; }
+  .md li > ul, .md li > ol { margin: .25em 0 0; }
+  .md blockquote { padding: .1em 1em; border-left: 3px solid var(--paper-rule); color: var(--paper-muted); }
+  .md hr { border: 0; border-top: 1px solid var(--paper-rule); margin: 2em 0; }
+  .md a { color: var(--link); }
+  .md code { font: .86em/1.4 ui-monospace, Consolas, monospace; background: var(--code-bg); padding: .1em .3em; border-radius: 4px; }
+  .md pre, .md .math { background: var(--code-bg); padding: .9em 1em; border-radius: 6px; overflow-x: auto; white-space: pre; font: .82em/1.5 ui-monospace, Consolas, monospace; }
+  .md pre code { background: none; padding: 0; font-size: 1em; }
+  .md .table-wrap { overflow-x: auto; }
+  .md table { border-collapse: collapse; font-size: .88em; line-height: 1.45; }
+  .md th, .md td { border: 1px solid var(--paper-rule); padding: .35em .6em; vertical-align: top; text-align: left; }
+  .md th { background: var(--code-bg); }
+  .md .img { color: var(--paper-muted); font-style: italic; }
+  .md .task { color: var(--paper-muted); }
+  .md :is(p, li, h1, h2, h3, h4, h5, h6, td, th) { cursor: pointer; }
+  .md .mdline { position: absolute; z-index: -1; display: none; pointer-events: none; border-radius: 4px; background: var(--hl-line-md); }
+  ::highlight(pr-sent) { background-color: var(--hl-sent-md); }
+
+  /* ----- paste dialog ----- */
+  #pastedlg {
+    width: min(calc(100vw - 32px), 920px); max-height: calc(100vh - 32px); padding: 0;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
+  }
+  #pastedlg::backdrop { background: rgba(0, 0, 0, .45); }
+  #pasteform { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+  .dlg-head, .dlg-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .dlg-head h2 { margin: 0; font-size: 16px; flex: 1; }
+  .dlg-foot .hint { flex: 1; }
+  #pastetext {
+    width: 100%; height: min(60vh, 560px); resize: vertical; padding: 12px;
+    font: 14px/1.55 ui-monospace, Consolas, monospace; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px;
+  }
+  #pastetext:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .hint-key { opacity: .7; font-size: 12px; margin-left: 4px; }
+  #drop #pastebtn2 { margin-left: 8px; }
+
+  #drop {
+    margin: 12vh auto 0; max-width: 520px; padding: 48px 32px; text-align: center;
+    border: 2px dashed var(--line); border-radius: 16px; background: var(--panel);
+  }
+  #drop.over { border-color: var(--accent); }
+  #drop h2 { margin: 0 0 8px; font-size: 20px; }
+  #drop p { color: var(--muted); margin: 0 0 20px; }
+
+  #player {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20;
+    width: min(calc(100% - 32px), 860px); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; box-shadow: var(--shadow); padding: 10px 14px; display: none;
+  }
+  #player.on { display: block; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #play { width: 44px; height: 44px; border-radius: 50%; padding: 0; font-size: 18px; }
+  #play.pulse { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(194, 65, 12, .25); } }
+  .ctl { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .ctl input[type=range] { width: 90px; }
+  #now { margin-top: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Paper Reader</h1>
+  <span id="filename"></span>
+  <div class="zoom" id="zoombar" hidden>
+    <button id="zoomout" title="Zoom out (−)">−</button>
+    <button id="zoomlabel" title="Reset zoom (0)">100%</button>
+    <button id="zoomin" title="Zoom in (+)">+</button>
+    <button id="zoomfit" title="Fit to window width (W)">Fit width</button>
+  </div>
+  <button id="pastebtn" title="Paste or type text to read">Paste text</button>
+  <label class="btn primary" for="file">Open file</label>
+  <input id="file" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
+</header>
+
+<main id="viewer">
+  <div id="drop">
+    <h2>Drop a paper or notes here</h2>
+    <p>PDF or Markdown (.md). The file stays on this computer; speech is generated locally by Kokoro.</p>
+    <label class="btn primary" for="file">Choose a file</label>
+    <button id="pastebtn2">Paste text instead</button>
+  </div>
+</main>
+
+<dialog id="pastedlg">
+  <form method="dialog" id="pasteform">
+    <div class="dlg-head">
+      <h2>Paste text to read</h2>
+      <label class="ctl">Format
+        <select id="pastefmt">
+          <option value="md">Markdown</option>
+          <option value="text">Plain text</option>
+        </select>
+      </label>
+    </div>
+    <textarea id="pastetext" spellcheck="false" placeholder="Paste or type here…"></textarea>
+    <div class="dlg-foot">
+      <span class="hint" id="pastecount"></span>
+      <button type="button" id="pastecancel">Cancel</button>
+      <button type="submit" class="primary" id="pasteok">Read it <span class="hint-key">Ctrl+Enter</span></button>
+    </div>
+  </form>
+</dialog>
+
+<div id="player">
+  <div class="row">
+    <button id="prev" title="Previous sentence (←)">⏮</button>
+    <button id="play" class="primary" title="Play / pause (Space)">▶</button>
+    <button id="next" title="Next sentence (→)">⏭</button>
+    <label class="ctl">Voice <select id="voice"></select></label>
+    <label class="ctl">Speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1"><span id="speedv">1.00×</span></label>
+    <label class="ctl"><input id="skipcit" type="checkbox" checked> Skip citations</label>
+    <span id="status"></span>
+  </div>
+  <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
+</div>
+
+<script type="module" src="/static/app.js?v=15"></script>
+</body>
+</html>

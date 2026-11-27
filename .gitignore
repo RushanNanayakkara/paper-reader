@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Downloaded by setup.ps1 / setup.sh (checksum-verified), never committed
+models/
+static/pdfjs/
+*.part
+
+# Local test files
+static/_test.*
+
+# Editors / OS
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+.DS_Store
