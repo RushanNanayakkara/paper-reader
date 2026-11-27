@@ -1,3 +1,7 @@
+# Build output (PyInstaller / installer)
+build/
+dist/
+
 # Python
 .venv/
 __pycache__/

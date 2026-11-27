@@ -131,6 +131,34 @@
   .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; }
   @keyframes s { to { transform: rotate(360deg); } }
   .hint { color: var(--muted); font-size: 12px; }
+
+  /* ----- first-launch voice download ----- */
+  #setup { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
+  #setup[hidden] { display: none; }
+  .setup-card { width: min(100%, 480px); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 24px; }
+  .setup-card h2 { margin: 0 0 8px; font-size: 19px; }
+  .setup-card p { margin: 0 0 14px; line-height: 1.55; }
+  .setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+  .bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin-bottom: 8px; }
+  .bar[hidden] { display: none; }
+  #setup-fill { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #setup-fill.indeterminate { width: 35% !important; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  #setup-folder { word-break: break-all; margin: 0; }
+
+  /* ----- agents dialog ----- */
+  #agentsdlg { width: min(calc(100vw - 32px), 720px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+  #agentsdlg::backdrop { background: rgba(0,0,0,.45); }
+  .agents { display: flex; flex-direction: column; gap: 6px; padding: 18px; }
+  .agents h3 { margin: 12px 0 0; font-size: 14px; }
+  .agents p { margin: 0; line-height: 1.5; }
+  .agents a { color: var(--link); }
+  .copyrow { display: flex; gap: 8px; align-items: flex-start; }
+  .copyrow code, .copyrow pre {
+    flex: 1; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line);
+    font: 12.5px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; color: var(--ink);
+  }
+  .agents .dlg-foot { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -146,7 +174,39 @@
   <button id="pastebtn" title="Paste or type text to read">Paste text</button>
   <label class="btn primary" for="file">Open file</label>
   <input id="file" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
+  <button id="agentsbtn" title="Let AI agents open documents in Paper Reader">Agents</button>
+  <button id="quitbtn" title="Quit Paper Reader" hidden>Quit</button>
 </header>
+
+<!-- First launch: the voice model has to be downloaded once. -->
+<div id="setup" hidden>
+  <div class="setup-card" role="dialog" aria-labelledby="setup-title">
+    <h2 id="setup-title">Download the voice</h2>
+    <p id="setup-text">Paper Reader reads aloud with Kokoro, a voice that runs entirely on this computer.
+      It needs a one-time download of <b>340 MB</b>. After that, everything works offline.</p>
+    <div class="bar" id="setup-bar" hidden><div id="setup-fill"></div></div>
+    <p class="hint" id="setup-status"></p>
+    <div class="setup-actions">
+      <button class="primary" id="setup-go">Download voice (340 MB)</button>
+    </div>
+    <p class="hint" id="setup-folder"></p>
+  </div>
+</div>
+
+<dialog id="agentsdlg">
+  <form method="dialog" class="agents">
+    <div class="dlg-head"><h2>Use with AI agents</h2></div>
+    <p>Agents that support <a href="https://modelcontextprotocol.io" target="_blank" rel="noopener">MCP</a>
+      can open documents here and read them to you, e.g. <i>“read me section 4.3 of my draft”</i>.</p>
+    <h3>Claude Code</h3>
+    <p class="hint">Run this once in a terminal:</p>
+    <div class="copyrow"><code id="agents-cmd"></code><button type="button" data-copy="agents-cmd">Copy</button></div>
+    <h3>Other MCP clients</h3>
+    <p class="hint">Add this to the client's MCP settings (for example Claude Desktop's <code>claude_desktop_config.json</code>):</p>
+    <div class="copyrow"><pre id="agents-json"></pre><button type="button" data-copy="agents-json">Copy</button></div>
+    <div class="dlg-foot"><span class="hint" id="agents-note"></span><button class="primary">Close</button></div>
+  </form>
+</dialog>
 
 <main id="viewer">
   <div id="drop">
@@ -190,6 +250,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=15"></script>
+<script type="module" src="/static/app.js?v=17"></script>
 </body>
 </html>

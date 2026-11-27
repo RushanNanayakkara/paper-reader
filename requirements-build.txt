@@ -1,0 +1,5 @@
+# Extra packages for building the desktop apps (see .github/workflows/build.yml).
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+# App window on Windows/macOS (Linux uses a Chromium app window or the browser instead).
+pywebview==6.2.1; sys_platform != "linux"

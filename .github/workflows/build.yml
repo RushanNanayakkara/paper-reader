@@ -1,0 +1,122 @@
+name: Build apps
+
+# Builds Paper Reader for Windows, macOS and Linux.
+#  - Run it by hand (Actions tab -> Build apps -> Run workflow) to get test builds as artifacts.
+#  - Push a tag like v0.2.0 to also attach the builds to a *draft* GitHub release for that tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: windows-x64 }
+          - { os: macos-latest,   target: macos-arm64 }
+          - { os: ubuntu-22.04,   target: linux-x64 }   # older glibc = runs on more distros
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Fetch PDF.js
+        run: python tools/fetch_assets.py
+
+      - name: Read version
+        id: v
+        run: echo "version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' server.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Build with PyInstaller
+        run: pyinstaller --noconfirm --clean packaging/paper-reader.spec
+
+      - name: Locate programs
+        id: bin
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then d="dist/Paper Reader.app/Contents/MacOS"; else d="dist/PaperReader"; fi
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          echo "app=$d/PaperReader$ext" >> "$GITHUB_OUTPUT"
+          echo "mcp=$d/paper-reader-mcp$ext" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test
+        env:
+          PAPER_READER_DATA: ${{ runner.temp }}/pr-data
+        run: |
+          set -x
+          "${{ steps.bin.outputs.app }}" --self-test
+          cat "$PAPER_READER_DATA/paper-reader.log" 2>/dev/null || true
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            | "${{ steps.bin.outputs.mcp }}" | tee mcp.out
+          grep -q '"paper-reader"' mcp.out
+          "${{ steps.bin.outputs.app }}" --server-only &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8765/api/health | tee health.json
+          grep -q '"model":"missing"' health.json
+          curl -sf -o /dev/null http://127.0.0.1:8765/
+          curl -sf -o /dev/null http://127.0.0.1:8765/static/app.js
+          curl -sf -o /dev/null http://127.0.0.1:8765/static/pdfjs/pdf.min.mjs
+          curl -sf -X POST http://127.0.0.1:8765/api/quit
+          sleep 2
+
+      - name: Package (Windows installer + portable zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path dist\PaperReader -DestinationPath "dist\PaperReader-${{ steps.v.outputs.version }}-windows-x64-portable.zip"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Paper Reader.app" "dist/PaperReader-${{ steps.v.outputs.version }}-macos-arm64.zip"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -C dist -czf "dist/PaperReader-${{ steps.v.outputs.version }}-linux-x64.tar.gz" PaperReader
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PaperReader-${{ matrix.target }}
+          path: |
+            dist/PaperReader-*.exe
+            dist/PaperReader-*.zip
+            dist/PaperReader-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Attach to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out
+          if ! gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft \
+              --title "Paper Reader ${GITHUB_REF_NAME#v}" --notes "Draft: edit the notes, then publish."
+          fi
+          gh release upload "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --clobber

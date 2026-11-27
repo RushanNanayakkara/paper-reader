@@ -1,7 +1,10 @@
 """Paper Reader - local text-to-speech server.
 
-Serves the web UI and turns text into speech with Kokoro (runs fully offline).
-Start with run.bat / run.sh, or:  <venv python> server.py [--no-browser]
+Serves the web UI and turns text into speech with Kokoro (runs fully offline once the
+voice model is downloaded; the page offers that download on first launch).
+
+Desktop app:  app_main.py (own window; what the packaged app runs)
+Headless:     <python> server.py [--no-browser]
 
 Agents can hand documents to the open page through the MCP server (mcp_server.py),
 which uses the /api/docs and /api/control endpoints below.
@@ -9,12 +12,17 @@ which uses the /api/docs and /api/control endpoints below.
 import argparse
 import asyncio
 import base64
+import hashlib
 import io
 import json
 import mimetypes
+import os
 import re
+import ssl
+import sys
 import threading
 import time
+import urllib.request
 import uuid
 import webbrowser
 from collections import OrderedDict
@@ -25,25 +33,157 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from kokoro_onnx import Kokoro
 from pydantic import BaseModel, Field
 
 # Windows' registry often maps .js/.mjs to text/plain, which browsers refuse for modules.
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
-ROOT = Path(__file__).parent
-HOST, PORT = "127.0.0.1", 8765
 APP_ID = "paper-reader"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+HOST, PORT = "127.0.0.1", 8765
 
-kokoro = Kokoro(str(ROOT / "models" / "kokoro-v1.0.onnx"), str(ROOT / "models" / "voices-v1.0.bin"))
-_lock = threading.Lock()  # one synthesis at a time; the ONNX session is shared
+FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
+SRC_DIR = Path(__file__).resolve().parent
+RES_DIR = Path(getattr(sys, "_MEIPASS", SRC_DIR))  # bundled read-only resources (static/)
 
-# Only English voices: American (a*) and British (b*).
-VOICES = sorted(v for v in kokoro.get_voices() if v[:2] in ("af", "am", "bf", "bm"))
+
+def data_dir() -> Path:
+    """Per-user folder for the voice model and app data (survives app updates)."""
+    if os.environ.get("PAPER_READER_DATA"):
+        base = Path(os.environ["PAPER_READER_DATA"])
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "PaperReader"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support" / "PaperReader"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "paper-reader"
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+# Running from source with ./models present (setup scripts) -> use it; otherwise the user data folder.
+MODEL_DIR = SRC_DIR / "models" if (not FROZEN and (SRC_DIR / "models" / "kokoro-v1.0.onnx").exists()) else data_dir() / "models"
+_MODEL_BASE = os.environ.get("PAPER_READER_MODEL_URL",  # override only for testing
+                             "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0")
+MODEL_FILES = [
+    {"name": "kokoro-v1.0.onnx", "size": 325532387,
+     "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"},
+    {"name": "voices-v1.0.bin", "size": 28214398,
+     "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"},
+]
+
+# Set by the desktop launcher (app_main.py): how the app is shown, how agents connect, how to quit.
+LAUNCH = {"mode": "browser", "mcp_command": None, "on_quit": None}
 
 app = FastAPI(title="Paper Reader", version=VERSION)
+
+
+# ---------------------------------------------------------------------------
+# Voice model: download on first launch, then load in the background.
+# ---------------------------------------------------------------------------
+class Model:
+    def __init__(self):
+        self.state = "missing"   # missing | downloading | loading | ready | error
+        self.done = 0            # bytes downloaded so far (all files)
+        self.total = sum(f["size"] for f in MODEL_FILES)
+        self.error = None
+        self.kokoro = None
+        self.voices: list[str] = []
+        self._lock = threading.Lock()       # state changes
+        self.synth_lock = threading.Lock()  # one synthesis at a time; the ONNX session is shared
+
+    def files_present(self) -> bool:
+        return all((MODEL_DIR / f["name"]).is_file() and (MODEL_DIR / f["name"]).stat().st_size == f["size"]
+                   for f in MODEL_FILES)
+
+    def status(self) -> dict:
+        return {"state": self.state, "done": self.done, "total": self.total, "error": self.error,
+                "folder": str(MODEL_DIR)}
+
+    def start(self):
+        """Load if the files are there; otherwise wait for the user to start the download."""
+        if self.files_present():
+            self._set("loading")
+            threading.Thread(target=self._load, daemon=True).start()
+
+    def download(self):
+        with self._lock:
+            if self.state in ("downloading", "loading", "ready"):
+                return
+            self.state, self.error = "downloading", None
+        threading.Thread(target=self._download, daemon=True).start()
+
+    def _set(self, state, error=None):
+        with self._lock:
+            self.state, self.error = state, error
+
+    def _download(self):
+        try:
+            MODEL_DIR.mkdir(parents=True, exist_ok=True)
+            ctx = _ssl_context()
+            base_done = 0
+            for f in MODEL_FILES:
+                dest, part = MODEL_DIR / f["name"], MODEL_DIR / (f["name"] + ".part")
+                if dest.is_file() and dest.stat().st_size == f["size"]:
+                    base_done += f["size"]
+                    self.done = base_done
+                    continue
+                have = part.stat().st_size if part.exists() else 0
+                if have > f["size"]:
+                    part.unlink()
+                    have = 0
+                req = urllib.request.Request(f"{_MODEL_BASE}/{f['name']}", headers={"User-Agent": f"paper-reader/{VERSION}"})
+                if have:
+                    req.add_header("Range", f"bytes={have}-")  # resume an interrupted download
+                with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
+                    if have and r.status != 206:  # server ignored the range: start over
+                        have = 0
+                    with open(part, "ab" if have else "wb") as out:
+                        while chunk := r.read(1 << 20):
+                            out.write(chunk)
+                            have += len(chunk)
+                            self.done = base_done + have
+                if _sha256(part) != f["sha256"]:
+                    part.unlink(missing_ok=True)
+                    raise RuntimeError(f"{f['name']} failed its checksum check (corrupt or changed download)")
+                os.replace(part, dest)
+                base_done += f["size"]
+            self._set("loading")
+            self._load()
+        except Exception as e:  # shown on the page, with a retry button
+            self._set("error", f"Download failed: {e}")
+
+    def _load(self):
+        try:
+            from kokoro_onnx import Kokoro  # heavy import; only once the files exist
+            k = Kokoro(str(MODEL_DIR / "kokoro-v1.0.onnx"), str(MODEL_DIR / "voices-v1.0.bin"))
+            # Only English voices: American (a*) and British (b*).
+            self.voices = sorted(v for v in k.get_voices() if v[:2] in ("af", "am", "bf", "bm"))
+            self.kokoro = k
+            self._set("ready")
+        except Exception as e:
+            self._set("error", f"Couldn't load the voice model: {e}")
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _ssl_context():
+    try:
+        import certifi  # packaged apps can't rely on the OS certificate store being found
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+model = Model()
+model.start()
 
 
 class TTSRequest(BaseModel):
@@ -72,24 +212,54 @@ def clean(text: str) -> str:
 
 @app.get("/api/health")
 def health():
-    return {"app": APP_ID, "version": VERSION, "pages_open": len(_clients)}
+    return {"app": APP_ID, "version": VERSION, "pages_open": len(_clients),
+            "app_window_open": any(c["app"] for c in _clients.values()), "model": model.state}
+
+
+@app.get("/api/info")
+def info():
+    return {"version": VERSION, "mode": LAUNCH["mode"], "mcp_command": LAUNCH["mcp_command"],
+            "can_quit": LAUNCH["on_quit"] is not None, "platform": sys.platform}
+
+
+@app.get("/api/model")
+def model_status():
+    return model.status()
+
+
+@app.post("/api/model/download")
+def model_download(request: Request):
+    _local_only(request, need_json=False)
+    model.download()
+    return model.status()
+
+
+@app.post("/api/quit")
+def quit_app(request: Request):
+    _local_only(request, need_json=False)
+    if LAUNCH["on_quit"]:
+        threading.Timer(0.3, LAUNCH["on_quit"]).start()
+        return {"ok": True}
+    raise HTTPException(400, "not running as the desktop app")
 
 
 @app.get("/api/voices")
 def voices():
-    return {"voices": VOICES, "default": "af_heart"}
+    return {"voices": model.voices, "default": "af_heart", "ready": model.state == "ready"}
 
 
 @app.post("/api/tts")
 def tts(req: TTSRequest):  # plain def: FastAPI runs it in a worker thread
-    if req.voice not in VOICES:
+    if model.state != "ready":
+        raise HTTPException(503, "voice model not ready")
+    if req.voice not in model.voices:
         raise HTTPException(400, f"unknown voice {req.voice}")
     text = clean(req.text)
     if not re.search(r"[A-Za-z0-9]", text):
         text = "."  # nothing speakable; return a short silence
     lang = "en-gb" if req.voice.startswith("b") else "en-us"
-    with _lock:
-        samples, sr = kokoro.create(text, voice=req.voice, speed=req.speed, lang=lang)
+    with model.synth_lock:
+        samples, sr = model.kokoro.create(text, voice=req.voice, speed=req.speed, lang=lang)
     buf = io.BytesIO()
     sf.write(buf, samples, sr, format="WAV", subtype="PCM_16")
     return Response(buf.getvalue(), media_type="audio/wav")
@@ -118,12 +288,13 @@ class ControlIn(BaseModel):
     action: str = Field(pattern="^(play|pause|toggle|next|previous|stop)$")
 
 
-def _local_only(request: Request):
-    """Reject calls made by web pages from other sites (the MCP client sends no Origin)."""
+def _local_only(request: Request, need_json: bool = True):
+    """Reject calls made by web pages from other sites (the MCP client sends no Origin).
+    Requiring a JSON body also forces a CORS preflight for any cross-site attempt."""
     origin = request.headers.get("origin")
     if origin and origin not in (f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"):
         raise HTTPException(403, "forbidden origin")
-    if "application/json" not in request.headers.get("content-type", ""):
+    if need_json and "application/json" not in request.headers.get("content-type", ""):
         raise HTTPException(415, "expected application/json")
 
 
@@ -133,7 +304,7 @@ def _push(msg: dict) -> int:
     isn't a good guess. Returns how many pages it was sent to."""
     if not _clients:
         return 0
-    target = max(_clients.values(), key=lambda c: (c["active"], c["connected"]))
+    target = max(_clients.values(), key=lambda c: (c["active"], c["app"], c["connected"]))
     target["q"].put_nowait(msg)
     return 1
 
@@ -206,19 +377,18 @@ async def control(c: ControlIn, request: Request):
 @app.post("/api/clients/{client_id}/active")
 def client_active(client_id: str, request: Request):
     """The page calls this when the user clicks, types in or switches to it."""
-    origin = request.headers.get("origin")
-    if origin and origin not in (f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"):
-        raise HTTPException(403, "forbidden origin")
+    _local_only(request, need_json=False)
     if client_id in _clients:
         _clients[client_id]["active"] = time.time()
     return {"ok": client_id in _clients}
 
 
 @app.get("/api/events")
-async def events(request: Request):
+async def events(request: Request, app: int = 0):
+    """app=1: the page is the desktop app's own window (opened by app_main.py)."""
     q: asyncio.Queue = asyncio.Queue()
     client_id = uuid.uuid4().hex
-    _clients[client_id] = {"q": q, "active": 0.0, "connected": time.time()}
+    _clients[client_id] = {"q": q, "active": 0.0, "connected": time.time(), "app": bool(app)}
 
     async def stream():
         try:
@@ -238,10 +408,10 @@ async def events(request: Request):
 
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+    return FileResponse(RES_DIR / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
-app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+app.mount("/static", StaticFiles(directory=RES_DIR / "static"), name="static")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()

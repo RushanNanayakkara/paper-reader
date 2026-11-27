@@ -1,18 +1,18 @@
 """Paper Reader MCP server: lets an AI agent open documents in Paper Reader.
 
 Speaks the Model Context Protocol over stdio (newline-delimited JSON-RPC 2.0).
-Standard library only. Register it with an MCP client using this venv's Python, e.g.:
+Standard library only. The packaged app ships it as `paper-reader-mcp`; the app's
+"Agents" button shows the exact command to register it. From source:
 
-    claude mcp add paper-reader -- "<this folder>\\.venv\\Scripts\\python.exe" "<this folder>\\mcp_server.py"
+    claude mcp add paper-reader -- "<venv python>" "<this folder>/mcp_server.py"
 
 Tools
   open_document     open a PDF / Markdown / text file and (optionally) start reading
   read_text         show and read text the agent provides (Markdown or plain text)
   control_playback  play / pause / next / previous / stop in the open page
 
-If Paper Reader isn't running it is started in its own minimised window (close that
-window to stop it). If a Paper Reader tab is open the document appears there;
-otherwise a new browser tab is opened.
+If Paper Reader isn't running, the app is started (it opens its own window) and the
+document appears there. If it's running, the document goes to the window in use.
 """
 import base64
 import json
@@ -25,7 +25,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 ROOT = Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:8765"
 MAX_BYTES = 60 * 1024 * 1024
@@ -63,38 +63,57 @@ def api(method, path, body=None, timeout=10):
         raise ToolError(f"Paper Reader rejected the request ({e.code}): {detail}") from None
 
 
-def app_running():
+def health():
     try:
-        return api("GET", "/api/health", timeout=2).get("app") == "paper-reader"
+        h = api("GET", "/api/health", timeout=2)
+        return h if h.get("app") == "paper-reader" else None
     except Exception:
-        return False
+        return None
+
+
+def app_running():
+    return health() is not None
+
+
+def app_command():
+    """The desktop app: the packaged executable next to this one, or app_main.py from source."""
+    if getattr(sys, "frozen", False):
+        exe = Path(sys.executable).with_name("PaperReader.exe" if os.name == "nt" else "PaperReader")
+        return [str(exe)]
+    py = Path(sys.executable)
+    if os.name == "nt" and py.with_name("pythonw.exe").exists():
+        py = py.with_name("pythonw.exe")  # no console window
+    return [str(py), str(ROOT / "app_main.py")]
 
 
 def ensure_app():
-    """Start Paper Reader if needed. Returns True if it was started now."""
+    """Start the Paper Reader app (it opens its own window) if needed. Returns True if started now."""
     if app_running():
         return False
-    venv_py = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    python = str(venv_py if venv_py.exists() else Path(sys.executable))
-    cmd = [python, str(ROOT / "server.py"), "--no-browser"]
+    cmd = app_command()
+    # Not running means no pages are connected; old browser tabs may reconnect once the server is up,
+    # so below we wait for the app's own window rather than "any page".
+    # Fully detached, with no handles shared with this process: our stdout is the MCP channel.
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(Path(cmd[-1]).parent))
     if os.name == "nt":
-        # Own console window (minimised, not focused) so the user can see it and close it.
-        # No std handles are passed, so it can't write into this process's stdout (the MCP channel).
-        si = subprocess.STARTUPINFO()
-        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        si.wShowWindow = 7  # SW_SHOWMINNOACTIVE
-        subprocess.Popen(cmd, cwd=str(ROOT), creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si, close_fds=True)
+        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
-        subprocess.Popen(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+        kw["start_new_session"] = True
+    subprocess.Popen(cmd, **kw)
     log("starting Paper Reader:", " ".join(cmd))
-    deadline = time.time() + 60  # first start loads the voice model
+    deadline = time.time() + 60
     while time.time() < deadline:
-        time.sleep(0.5)
+        time.sleep(0.4)
         if app_running():
-            return True
-    raise ToolError("Paper Reader didn't start within 60 s. Port 8765 may be taken by another program, "
-                    f"or try running {ROOT / ('run.bat' if os.name == 'nt' else 'run.sh')} to see the error.")
+            break
+    else:
+        raise ToolError("Paper Reader didn't start within 60 s. Port 8765 may be taken by another program. "
+                        "Try opening Paper Reader yourself to see the error.")
+    # Wait for the app's own window to connect, so the document goes there.
+    deadline = time.time() + 15
+    while time.time() < deadline and not (health() or {}).get("app_window_open"):
+        time.sleep(0.3)
+    return True
 
 
 def wait_for(doc_id, key, seconds):
@@ -111,7 +130,7 @@ def deliver(payload):
     """Send a document to the app and make sure a page shows it. Returns a status message."""
     started = ensure_app()
     r = api("POST", "/api/docs", payload, timeout=120)
-    doc_id, where = r["id"], "the open Paper Reader tab"
+    doc_id, where = r["id"], "the open Paper Reader window"
     meta = wait_for(doc_id, "received", 4) if r.get("sent_to_open_page") else {}
     if not meta.get("received"):
         webbrowser.open(r["url"])
@@ -124,7 +143,10 @@ def deliver(payload):
                 "If nothing appeared, ask the user to open that URL.")
     parts = [f"Opened '{name}' in Paper Reader in {where} ({meta.get('sentences', 0)} sentences)."]
     if started:
-        parts.append("Paper Reader was not running, so it was started in a minimised window.")
+        parts.append("Paper Reader was not running, so it was started.")
+    if (health() or {}).get("model") not in (None, "ready"):
+        parts.append("Its voice isn't downloaded yet: the app is showing the user a one-time 340 MB download "
+                     "(their choice); reading works once that finishes.")
     if meta.get("error"):
         parts.append(f"Note: {meta['error']}")
     elif payload.get("start_at"):
@@ -184,7 +206,7 @@ def tool_control_playback(args):
         raise ToolError("Paper Reader isn't running. Open a document first.")
     r = api("POST", "/api/control", {"action": action})
     if not r.get("sent_to_open_page"):
-        raise ToolError("No Paper Reader tab is open. Open a document first.")
+        raise ToolError("No Paper Reader window is open. Open a document first.")
     return f"Sent '{action}' to Paper Reader."
 
 
@@ -234,7 +256,7 @@ TOOLS = [
     {
         "name": "control_playback",
         "title": "Control Paper Reader playback",
-        "description": "Play, pause, skip a sentence forward or back, or stop (pause and return to the start) in the open Paper Reader tab.",
+        "description": "Play, pause, skip a sentence forward or back, or stop (pause and return to the start) in the open Paper Reader window.",
         "inputSchema": {
             "type": "object",
             "properties": {"action": {"type": "string", "enum": ["play", "pause", "next", "previous", "stop"]}},

@@ -15,36 +15,29 @@ highlights the line being read, so you can follow along.
   such as Claude Code can open a document in it and read it to you.
 - **Private and offline.** Documents never leave your machine, and there are no accounts, API keys or usage costs.
 
-## Requirements
+## Download
 
-- Windows, macOS or Linux. Developed and tested on Windows 11; the macOS/Linux scripts are provided but less tested.
-- Python **3.10–3.12** (the speech libraries don't support 3.13+ yet).
-- About 600 MB of disk space, mostly the voice model.
-- No GPU needed: speech is generated faster than real time on an ordinary CPU.
+Get the latest version from the **[Releases page](https://github.com/RushanNanayakkara/paper-reader/releases/latest)**.
+Nothing else needs installing.
 
-## Install
+| System | File | How to install |
+|---|---|---|
+| **Windows 10/11** | `PaperReader-…-windows-x64-setup.exe` | Run it. No admin rights needed. (A `…-portable.zip` is also available.) |
+| **macOS** (Apple silicon) | `PaperReader-…-macos-arm64.zip` | Unzip, then drag **Paper Reader** into Applications. |
+| **Linux** (x64) | `PaperReader-…-linux-x64.tar.gz` | Extract, then run `PaperReader/PaperReader`. |
 
-```powershell
-git clone https://github.com/RushanNanayakkara/paper-reader.git
-cd paper-reader
-powershell -ExecutionPolicy Bypass -File setup.ps1     # Windows
-```
+**The first time you open it**, Paper Reader offers to download its voice (340 MB, once). After that it works offline.
 
-```bash
-./setup.sh                                            # macOS / Linux
-```
+**Security warnings on first launch.** The apps aren't code-signed yet (signing costs money), so your system will warn you once:
+- **Windows:** "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **macOS:** "Paper Reader can't be opened". Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
 
-The setup script:
-1. creates a `.venv` with a compatible Python;
-2. installs the packages in `requirements.txt`;
-3. downloads the Kokoro voice model (~340 MB) and PDF.js, checking each file against a SHA-256 checksum.
-
-It's safe to run again: anything already in place is kept.
+**Linux:** the app window uses Chrome, Chromium, Edge or Brave if one is installed. Otherwise it opens in your default browser, with a **Quit** button in the page.
 
 ## Use
 
-Start it with **`run.bat`** (Windows) or **`./run.sh`** (macOS/Linux). It opens in your browser
-at `http://127.0.0.1:8765`. Then click **Open file** or **Paste text**, or drag a file onto the page.
+Open **Paper Reader**, then click **Open file** or **Paste text**, or drag a file onto the window.
+Closing the window quits the app.
 
 | Key | Action |
 |---|---|
@@ -55,7 +48,7 @@ at `http://127.0.0.1:8765`. Then click **Open file** or **Paste text**, or drag 
 | `Ctrl` + mouse wheel | Zoom |
 | `Ctrl` + `Enter` | Read pasted text |
 
-Your voice, speed, zoom and citation settings are remembered in the browser.
+Your voice, speed, zoom and citation settings are remembered between sessions.
 
 **What's read:** headings, paragraphs, list items, quotes and table cells.
 Code blocks, `$$ … $$` math blocks and images are shown but skipped.
@@ -72,38 +65,26 @@ the Python standard library. It gives agents three tools:
 | `read_text` | Show and read text the agent provides (Markdown or plain). |
 | `control_playback` | `play`, `pause`, `next`, `previous`, `stop`. |
 
-If Paper Reader isn't running, the MCP server starts it in a minimised window; close that window to stop it.
-If a Paper Reader tab is open, the document appears there; otherwise a new tab opens.
+If Paper Reader isn't running, the MCP server starts it and the document appears in its window.
 
-**Claude Code.** The setup script prints this command with your paths filled in:
+**Setup:** in Paper Reader, click **Agents**. It shows the exact command for Claude Code, and the
+JSON for other MCP clients such as Claude Desktop, with the paths for your installation filled in,
+plus a Copy button. The MCP server ships inside the app as `paper-reader-mcp`.
+
+For Claude Code, the command looks like:
 
 ```bash
-claude mcp add paper-reader --scope user -- "<path>/.venv/Scripts/python.exe" "<path>/mcp_server.py"
-```
-
-(On macOS/Linux use `.venv/bin/python`.)
-
-**Other MCP clients** (for example Claude Desktop's `claude_desktop_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "paper-reader": {
-      "command": "C:\\path\\to\\paper-reader\\.venv\\Scripts\\python.exe",
-      "args": ["C:\\path\\to\\paper-reader\\mcp_server.py"]
-    }
-  }
-}
+claude mcp add paper-reader --scope user -- "<install folder>/paper-reader-mcp"
 ```
 
 Then ask your agent something like *"read me section 4.3 of thesis/ch4.md"*.
 
-> Browsers block sound until you've clicked a page once. If an agent asks for autoplay in a
-> freshly opened tab, the play button pulses: press it once.
+> Sound may need one click: if an agent asks for autoplay before you've clicked in the window,
+> the play button pulses. Press it once.
 
 ## Privacy and security
 
-- Everything runs locally. The only network access is the one-time download in the setup script.
+- Everything runs locally. The only network access is the one-time voice download, which you start yourself (from GitHub, checked against a SHA-256 checksum).
 - The server listens on `127.0.0.1` only, so other computers can't reach it.
 - Documents sent by agents are kept in memory (the last 10), never written to disk, and the server never reads files from disk itself.
 - Requests from other websites to the agent endpoints are rejected.
@@ -111,9 +92,29 @@ Then ask your agent something like *"read me section 4.3 of thesis/ch4.md"*.
 
 ## Troubleshooting
 
-- **"Speech server not responding"**: the server window was closed. Start `run.bat` / `run.sh` again.
-- **Port 8765 is already in use**: Paper Reader is probably already running (perhaps started by an agent). Use the open tab, or close the other window.
-- **No Python 3.10–3.12**: install Python 3.12 (`winget install Python.Python.3.12`, `py install 3.12` or `brew install python@3.12`) and run setup again.
+- **"Port 8765 is being used by another program"**: another app is using Paper Reader's port. Close it and try again.
+- **The voice download failed**: check your connection and click **Try again**. It resumes where it stopped.
+- **Something else**: the log is in `%LOCALAPPDATA%\PaperReader\paper-reader.log` (Windows),
+  `~/Library/Application Support/PaperReader/paper-reader.log` (macOS) or `~/.local/share/paper-reader/paper-reader.log` (Linux).
+  The downloaded voice lives in the same folder.
+
+## Run from source
+
+For development, or on systems without a prebuilt app. Needs Python **3.10–3.12**.
+
+```powershell
+git clone https://github.com/RushanNanayakkara/paper-reader.git
+cd paper-reader
+powershell -ExecutionPolicy Bypass -File setup.ps1     # Windows   (./setup.sh on macOS/Linux)
+.venv\Scripts\python.exe app_main.py                  # (.venv/bin/python app_main.py)
+```
+
+The setup script creates `.venv`, installs `requirements.txt`, and downloads the voice model and PDF.js
+with checksum checks. `run.bat` / `run.sh` start the plain server in a browser tab instead.
+
+**Building the apps:** `pip install -r requirements-build.txt`, `python tools/fetch_assets.py`, then
+`pyinstaller packaging/paper-reader.spec`. GitHub Actions (`.github/workflows/build.yml`) builds all
+three platforms, and pushing a `v*` tag attaches them to a draft release.
 
 ## How it works
 
@@ -125,16 +126,13 @@ current line from audio progress.
 
 ## Licence
 
-Paper Reader is released under the [MIT License](LICENSE).
+Paper Reader's own source code is released under the [MIT License](LICENSE).
 
-It relies on these projects, which keep their own licences:
+The prebuilt apps also contain third-party components under their own licences, including
+**GPL-3.0** components (eSpeak NG and phonemizer, used to turn text into speech sounds). The apps
+as distributed are therefore subject to the GPL-3.0 as well. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which is also included in every app, for the
+full list, licences and source links.
 
-| Component | Licence | How it's included |
-|---|---|---|
-| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) voice model | Apache-2.0 | downloaded by setup |
-| [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) | MIT | installed by pip |
-| [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (phonemizer, via kokoro-onnx) | GPL-3.0 | installed by pip |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | installed by pip |
-| [PDF.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | downloaded by setup |
-| [FastAPI](https://github.com/fastapi/fastapi), [Pydantic](https://github.com/pydantic/pydantic) | MIT | installed by pip |
-| [Uvicorn](https://github.com/encode/uvicorn), [python-soundfile](https://github.com/bastibe/python-soundfile) | BSD-3-Clause | installed by pip |
+The voice model ([Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), Apache-2.0) isn't bundled.
+The app downloads it on first launch.

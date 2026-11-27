@@ -431,7 +431,10 @@ function getAudio(i) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: speakable(sentences[i]) || ".", voice: voiceSel.value, speed: +speedIn.value }),
-    }).then((r) => { if (!r.ok) throw new Error("TTS failed: " + r.status); return r.blob(); })
+    }).then((r) => {
+      if (!r.ok) { const e = new Error("TTS failed: " + r.status); e.code = r.status; throw e; }
+      return r.blob();
+    })
       .then((b) => URL.createObjectURL(b));
     p.catch(() => cache.delete(k));
     cache.set(k, p);
@@ -483,8 +486,9 @@ async function playFrom(i) {
       playBtn.classList.add("pulse");
       return;
     }
+    if (err.code === 503) { updateStatus(); checkModel(); return; } // voice not downloaded/loaded yet
     console.error(err);
-    statusEl.textContent = "Speech server not responding — is the Paper Reader window still open?";
+    statusEl.textContent = "Speech server not responding — is Paper Reader still running?";
   }
 }
 
@@ -606,7 +610,7 @@ speedIn.oninput = () => ($("speedv").textContent = (+speedIn.value).toFixed(2) +
 skipCit.onchange = settingsChanged;
 
 document.addEventListener("keydown", (e) => {
-  if (e.target.matches?.("input, select, textarea") || !mode || pasteDlg.open) return;
+  if (e.target.matches?.("input, select, textarea") || !mode || document.querySelector("dialog[open]") || !$("setup").hidden) return;
   // Zoom: + / - / 0 / W, and Ctrl +/- / Ctrl 0 zoom the paper rather than the whole app.
   const k = e.key;
   if (k === "+" || k === "=") { e.preventDefault(); return stepZoom(1); }
@@ -706,16 +710,18 @@ function markActive() {
 for (const ev of ["pointerdown", "keydown", "focus"]) window.addEventListener(ev, markActive, true);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") markActive(); });
 
+const isAppWindow = new URLSearchParams(location.search).has("app"); // opened by the desktop app
 if (window.EventSource) {
-  const es = new EventSource("/api/events"); // reconnects by itself if the server restarts
+  const es = new EventSource(isAppWindow ? "/api/events?app=1" : "/api/events"); // reconnects by itself
   es.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
     if (m.type === "hello") {
       clientId = m.client;
       lastActive = 0;
-      // A freshly opened page counts as in use; a background tab merely reconnecting doesn't.
-      if (!greeted && document.visibilityState === "visible") markActive();
+      // A freshly opened page counts as in use (even if its window is still appearing);
+      // a background tab merely reconnecting after a restart doesn't.
+      if (!greeted) markActive();
       greeted = true;
     }
     else if (m.type === "open") loadPushedDoc(m.id);
@@ -725,23 +731,100 @@ if (window.EventSource) {
 {
   const id = new URLSearchParams(location.search).get("doc");
   if (id) {
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", isAppWindow ? "/?app=1" : "/");
     loadPushedDoc(id);
   }
 }
 
-// voices
-(async () => {
+// ---------- voices ----------
+async function loadVoices() {
   const label = (v) => {
     const accent = v[0] === "a" ? "US" : "UK", sex = v[1] === "f" ? "♀" : "♂";
     return `${v.slice(3, 4).toUpperCase()}${v.slice(4)} (${accent} ${sex})`;
   };
   try {
     const { voices, default: def } = await (await fetch("/api/voices")).json();
+    if (!voices.length) return;
     voiceSel.innerHTML = voices.map((v) => `<option value="${v}">${label(v)}</option>`).join("");
     voiceSel.value = voices.includes(store.get("voice")) ? store.get("voice") : def;
   } catch { voiceSel.innerHTML = '<option value="af_heart">Heart (US ♀)</option>'; }
-  speedIn.value = store.get("speed", "1");
-  skipCit.checked = store.get("skipcit", "1") === "1";
-  $("speedv").textContent = (+speedIn.value).toFixed(2) + "×";
-})();
+}
+speedIn.value = store.get("speed", "1");
+skipCit.checked = store.get("skipcit", "1") === "1";
+$("speedv").textContent = (+speedIn.value).toFixed(2) + "×";
+
+// ---------- first launch: voice model download ----------
+const setupEl = $("setup");
+const mb = (b) => (b / 1e6).toFixed(0);
+let modelPoll = 0;
+
+async function checkModel() {
+  clearTimeout(modelPoll);
+  let s;
+  try { s = await (await fetch("/api/model", { cache: "no-store" })).json(); }
+  catch { modelPoll = setTimeout(checkModel, 2000); return; }
+  renderModel(s);
+  if (s.state === "ready") { if (!voiceSel.options.length) await loadVoices(); return; }
+  if (s.state === "downloading" || s.state === "loading") modelPoll = setTimeout(checkModel, 400);
+}
+
+function renderModel(s) {
+  setupEl.hidden = s.state === "ready";
+  if (s.state === "ready") return;
+  const bar = $("setup-bar"), fill = $("setup-fill"), go = $("setup-go"), st = $("setup-status");
+  $("setup-folder").textContent = s.state === "missing" ? "" : `Saved in: ${s.folder}`;
+  fill.classList.toggle("indeterminate", s.state === "loading");
+  if (s.state === "missing") {
+    bar.hidden = true; go.hidden = false; go.disabled = false; go.textContent = "Download voice (340 MB)"; st.textContent = "";
+  } else if (s.state === "downloading") {
+    bar.hidden = false; go.hidden = true;
+    fill.style.width = (100 * s.done / s.total).toFixed(1) + "%";
+    st.textContent = `Downloading… ${mb(s.done)} of ${mb(s.total)} MB`;
+  } else if (s.state === "loading") {
+    bar.hidden = false; go.hidden = true; st.textContent = "Loading the voice…";
+  } else if (s.state === "error") {
+    bar.hidden = true; go.hidden = false; go.disabled = false; go.textContent = "Try again";
+    st.textContent = `${s.error} — check your internet connection and try again. Partial downloads resume.`;
+  }
+}
+
+$("setup-go").onclick = async () => {
+  $("setup-go").disabled = true;
+  try { await fetch("/api/model/download", { method: "POST" }); } catch {}
+  checkModel();
+};
+checkModel();
+
+// ---------- app info: agents panel, quit button ----------
+let appInfo = null;
+fetch("/api/info").then((r) => r.json()).then((i) => {
+  appInfo = i;
+  $("quitbtn").hidden = !(i.mode === "browser" && i.can_quit); // only needed when there's no app window to close
+}).catch(() => {});
+
+$("quitbtn").onclick = async () => {
+  if (!confirm("Quit Paper Reader?")) return;
+  try { await fetch("/api/quit", { method: "POST" }); } catch {}
+  document.body.innerHTML = '<p style="padding:40px;text-align:center">Paper Reader has quit. You can close this tab.</p>';
+};
+
+$("agentsbtn").onclick = () => {
+  const cmd = appInfo?.mcp_command;
+  const q = (s) => (/\s/.test(s) ? `"${s}"` : s);
+  if (cmd) {
+    $("agents-cmd").textContent = `claude mcp add paper-reader --scope user -- ${cmd.map(q).join(" ")}`;
+    $("agents-json").textContent = JSON.stringify({ mcpServers: { "paper-reader": { command: cmd[0], args: cmd.slice(1) } } }, null, 2);
+    $("agents-note").textContent = "If you move Paper Reader to another folder, run this again with the new path.";
+  } else {
+    $("agents-cmd").textContent = "Unavailable — start Paper Reader with the desktop app to see the command.";
+    $("agents-json").textContent = "";
+  }
+  $("agentsdlg").showModal();
+};
+for (const b of document.querySelectorAll("[data-copy]")) {
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = "Copied"; }
+    catch { b.textContent = "Select & copy"; }
+    setTimeout(() => (b.textContent = "Copy"), 1500);
+  });
+}

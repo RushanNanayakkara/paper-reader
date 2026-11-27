@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+Desktop apps: no Python or scripts needed.
+
+- Downloadable apps for Windows (installer or portable zip), macOS (Apple silicon) and Linux (x64), built by GitHub Actions.
+- Paper Reader opens in its own window, and closing it quits. Linux uses a Chromium-family app window, or the browser with a Quit button.
+- On first launch it offers a one-time 340 MB voice download, with progress, checksum checks and resume.
+- An **Agents** button shows the exact MCP setup command and JSON for your installation. The MCP server ships with the app as `paper-reader-mcp`.
+- When an agent opens a document and Paper Reader isn't running, the app starts and shows it in its window.
+- Documents from agents go to the window you last used, not to old background tabs.
+- New app icon, and a log file in the app's data folder.
+- Third-party notices are bundled. The prebuilt apps include GPL-3.0 components (eSpeak NG, phonemizer).
+
 ## 0.1.0 (2026-11-27)
 
 First public version.
