@@ -25,7 +25,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ROOT = Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:8765"
 MAX_BYTES = 60 * 1024 * 1024

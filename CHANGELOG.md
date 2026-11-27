@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-11-27)
 
 - **Highlights and notes for PDFs.** Drag across text to highlight it in one of five colours, add a comment to any
   highlight, or right-click a page to pin a note. A **Notes** panel lists them all in page order; click one to jump to it.
