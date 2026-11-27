@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The top bar now stays at the top of the window however far you scroll. While you read it slides out of the way, and moving the mouse to the top edge (or scrolling up) brings it back.
+
 ## 1.0.0 (2026-11-27)
 
 Desktop apps: no Python or scripts needed.

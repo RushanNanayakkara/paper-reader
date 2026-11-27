@@ -24,9 +24,13 @@
   body { background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 
   header {
-    position: sticky; top: 0; left: 0; width: 100vw; z-index: 10; display: flex; align-items: center; gap: 12px;
+    position: fixed; top: 0; left: 0; width: 100vw; z-index: 10; display: flex; align-items: center; gap: 12px;
     padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+    transition: transform .25s ease;
   }
+  /* Slides away while you read; moving the mouse to the top edge brings it back (app.js). */
+  body.hdr-hide header { transform: translateY(calc(-100% - 2px)); }
+  @media (prefers-reduced-motion: reduce) { header { transition: none; } }
   header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .2px; }
   #filename { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   button, select, .btn {
@@ -44,7 +48,7 @@
   #zoomlabel { min-width: 58px; font-variant-numeric: tabular-nums; }
   #zoomfit.on { border-color: var(--accent); color: var(--accent); }
 
-  #viewer { padding: 24px 16px 140px; display: flex; flex-direction: column; align-items: safe center; gap: 18px; width: max-content; min-width: 100%; }
+  #viewer { padding: calc(var(--hdr-h, 53px) + 24px) 16px 140px; display: flex; flex-direction: column; align-items: safe center; gap: 18px; width: max-content; min-width: 100%; }
   .page { position: relative; width: var(--pagew, min(calc(100vw - 32px), 900px)); background: #fff; box-shadow: var(--shadow); }
   .page canvas { display: block; width: 100%; height: 100%; }
   .overlay { position: absolute; inset: 0; }
@@ -282,6 +286,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=18"></script>
+<script type="module" src="/static/app.js?v=19"></script>
 </body>
 </html>

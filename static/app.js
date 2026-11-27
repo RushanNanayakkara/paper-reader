@@ -822,6 +822,34 @@ $("agentsbtn").onclick = () => {
   }
   $("agentsdlg").showModal();
 };
+// ---------- header: always at the top; hides while reading, back when the mouse reaches the top ----------
+const header = document.querySelector("header");
+new ResizeObserver(() => document.documentElement.style.setProperty("--hdr-h", header.offsetHeight + "px")).observe(header);
+const HDR_IDLE_MS = 2500, HDR_ZONE = 64; // px from the top edge that reveal it
+let hdrTimer = 0, hdrScrollMark = window.scrollY;
+function headerMayHide() {
+  return mode && !header.matches(":hover") && !header.contains(document.activeElement)
+    && !document.querySelector("dialog[open]") && $("setup").hidden;
+}
+function hideHeaderSoon(ms = HDR_IDLE_MS) {
+  clearTimeout(hdrTimer);
+  hdrTimer = setTimeout(() => (headerMayHide() ? document.body.classList.add("hdr-hide") : hideHeaderSoon(1000)), ms);
+}
+function showHeader() {
+  document.body.classList.remove("hdr-hide");
+  hdrScrollMark = window.scrollY;
+  hideHeaderSoon();
+}
+document.addEventListener("mousemove", (e) => { if (e.clientY < HDR_ZONE) showHeader(); }, { passive: true });
+document.addEventListener("touchstart", (e) => { if (e.touches[0]?.clientY < HDR_ZONE) showHeader(); }, { passive: true });
+header.addEventListener("focusin", showHeader);
+window.addEventListener("scroll", () => { // scrolling up by a screenful-ish fraction also brings it back
+  const y = window.scrollY;
+  if (y > hdrScrollMark) hdrScrollMark = y;
+  else if (hdrScrollMark - y > 120 || y < 8) showHeader();
+}, { passive: true });
+showHeader();
+
 // ---------- updates: tell the user when a newer release is out (they download it themselves) ----------
 function showVersion(v) { for (const el of document.querySelectorAll(".app-ver")) el.textContent = v; }
 async function checkUpdate(force) {
