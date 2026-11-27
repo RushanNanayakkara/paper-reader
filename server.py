@@ -40,7 +40,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "0.2.0"
+VERSION = "1.0.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -220,6 +220,58 @@ def health():
 def info():
     return {"version": VERSION, "mode": LAUNCH["mode"], "mcp_command": LAUNCH["mcp_command"],
             "can_quit": LAUNCH["on_quit"] is not None, "platform": sys.platform}
+
+
+# ---------- update check ----------
+# Only runs when the page asks (the user can turn automatic checks off). It reads the latest
+# published release from GitHub; drafts and pre-releases are ignored by that endpoint.
+REPO = "RushanNanayakkara/paper-reader"
+RELEASES_PAGE = f"https://github.com/{REPO}/releases/"
+_update = {"at": 0.0, "result": None}
+_update_lock = threading.Lock()
+
+
+def _ver(s: str):
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", (s or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def _check_update(force: bool) -> dict:
+    with _update_lock:
+        if not force and _update["result"] and time.time() - _update["at"] < 6 * 3600:
+            return _update["result"]
+        result = {"current": VERSION, "latest": None, "newer": False, "url": None, "error": None}
+        try:
+            req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                         headers={"User-Agent": f"paper-reader/{VERSION}",
+                                                  "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=15, context=_ssl_context()) as r:
+                rel = json.load(r)
+            latest = _ver(rel.get("tag_name", ""))
+            url = rel.get("html_url") or ""
+            if latest:
+                result["latest"] = ".".join(map(str, latest))
+                result["newer"] = latest > _ver(VERSION)
+                result["url"] = url if url.startswith(RELEASES_PAGE) else RELEASES_PAGE + "latest"
+        except Exception as e:  # offline, rate-limited, no releases yet...
+            result["error"] = str(e)[:200]
+        _update.update(at=time.time(), result=result)
+        return result
+
+
+@app.get("/api/update")
+def update_check(force: bool = False):
+    return _check_update(force)
+
+
+@app.post("/api/update/open")
+def update_open(request: Request):
+    """Open the release page in the system browser (an app window may not open links itself)."""
+    _local_only(request, need_json=False)
+    res = _update["result"] or {}
+    url = res.get("url") if (res.get("url") or "").startswith(RELEASES_PAGE) else RELEASES_PAGE + "latest"
+    webbrowser.open(url)
+    return {"ok": True}
 
 
 @app.get("/api/model")

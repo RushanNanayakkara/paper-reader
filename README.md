@@ -28,6 +28,9 @@ Nothing else needs installing.
 
 **The first time you open it**, Paper Reader offers to download its voice (340 MB, once). After that it works offline.
 
+**Updates:** when a new version is out, Paper Reader shows a notice with a **Download** button that opens the release page.
+Install the new version over the old one; your voice and settings are kept. You can turn the check off in **About**.
+
 **Security warnings on first launch.** The apps aren't code-signed yet (signing costs money), so your system will warn you once:
 - **Windows:** "Windows protected your PC". Click **More info**, then **Run anyway**.
 - **macOS:** "Paper Reader can't be opened". Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
@@ -84,7 +87,8 @@ Then ask your agent something like *"read me section 4.3 of thesis/ch4.md"*.
 
 ## Privacy and security
 
-- Everything runs locally. The only network access is the one-time voice download, which you start yourself (from GitHub, checked against a SHA-256 checksum).
+- Everything runs locally. The only network access is the one-time voice download, which you start yourself (from GitHub, checked against a SHA-256 checksum),
+  and the update check: one request to GitHub's API for the latest release number when the app starts. It sends nothing about you or your documents, and you can turn it off in **About**.
 - The server listens on `127.0.0.1` only, so other computers can't reach it.
 - Documents sent by agents are kept in memory (the last 10), never written to disk, and the server never reads files from disk itself.
 - Requests from other websites to the agent endpoints are rejected.

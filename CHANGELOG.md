@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 1.0.0 (unreleased)
 
 Desktop apps: no Python or scripts needed.
 
@@ -10,6 +10,8 @@ Desktop apps: no Python or scripts needed.
 - An **Agents** button shows the exact MCP setup command and JSON for your installation. The MCP server ships with the app as `paper-reader-mcp`.
 - When an agent opens a document and Paper Reader isn't running, the app starts and shows it in its window.
 - Documents from agents go to the window you last used, not to old background tabs.
+- Update notices: when a newer version is released, Paper Reader says so and links to the download. It never installs anything itself, and the check can be turned off in **About**.
+- An **About** dialog with the version and update settings.
 - New app icon, and a log file in the app's data folder.
 - Third-party notices are bundled. The prebuilt apps include GPL-3.0 components (eSpeak NG, phonemizer).
 

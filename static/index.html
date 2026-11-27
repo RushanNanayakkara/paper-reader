@@ -147,6 +147,17 @@
   #setup-folder { word-break: break-all; margin: 0; }
 
   /* ----- agents dialog ----- */
+  /* ----- update notice and about dialog ----- */
+  #updatebar { position: fixed; top: 60px; right: 16px; z-index: 40; max-width: min(calc(100vw - 32px), 380px);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 14px;
+    background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; box-shadow: var(--shadow); }
+  #updatebar[hidden] { display: none; }
+  #updatebar p { margin: 0; flex: 1 1 100%; line-height: 1.45; }
+  #updatebar .row { display: flex; gap: 8px; margin-left: auto; }
+  #aboutdlg { width: min(calc(100vw - 32px), 460px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+  #aboutdlg::backdrop { background: rgba(0,0,0,.45); }
+  .check { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; cursor: pointer; }
+  .check input { margin-top: 3px; }
   #agentsdlg { width: min(calc(100vw - 32px), 720px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
   #agentsdlg::backdrop { background: rgba(0,0,0,.45); }
   .agents { display: flex; flex-direction: column; gap: 6px; padding: 18px; }
@@ -175,6 +186,7 @@
   <label class="btn primary" for="file">Open file</label>
   <input id="file" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
   <button id="agentsbtn" title="Let AI agents open documents in Paper Reader">Agents</button>
+  <button id="aboutbtn" title="Version and updates">About</button>
   <button id="quitbtn" title="Quit Paper Reader" hidden>Quit</button>
 </header>
 
@@ -192,6 +204,26 @@
     <p class="hint" id="setup-folder"></p>
   </div>
 </div>
+
+<div id="updatebar" role="status" hidden>
+  <p><b>Paper Reader <span id="update-ver"></span> is available.</b> <span class="hint">You have <span class="app-ver"></span>.</span></p>
+  <div class="row">
+    <button type="button" id="update-later">Not now</button>
+    <button type="button" class="primary" id="update-get">Download</button>
+  </div>
+</div>
+
+<dialog id="aboutdlg">
+  <form method="dialog" class="agents">
+    <div class="dlg-head"><h2>Paper Reader <span class="app-ver"></span></h2></div>
+    <p>Reads papers and notes aloud with a voice that runs on this computer.
+      <a href="https://github.com/RushanNanayakkara/paper-reader" target="_blank" rel="noopener">Project page</a></p>
+    <h3>Updates</h3>
+    <label class="check"><input type="checkbox" id="autoupdate">
+      <span>Check for new versions when Paper Reader starts<br><span class="hint">Asks GitHub for the latest release. Nothing about you or your documents is sent.</span></span></label>
+    <div class="dlg-foot"><span class="hint" id="update-status"></span><button type="button" id="update-now">Check now</button><button class="primary">Close</button></div>
+  </form>
+</dialog>
 
 <dialog id="agentsdlg">
   <form method="dialog" class="agents">
@@ -250,6 +282,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=17"></script>
+<script type="module" src="/static/app.js?v=18"></script>
 </body>
 </html>

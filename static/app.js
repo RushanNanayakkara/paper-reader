@@ -799,6 +799,7 @@ checkModel();
 let appInfo = null;
 fetch("/api/info").then((r) => r.json()).then((i) => {
   appInfo = i;
+  showVersion(i.version);
   $("quitbtn").hidden = !(i.mode === "browser" && i.can_quit); // only needed when there's no app window to close
 }).catch(() => {});
 
@@ -821,6 +822,36 @@ $("agentsbtn").onclick = () => {
   }
   $("agentsdlg").showModal();
 };
+// ---------- updates: tell the user when a newer release is out (they download it themselves) ----------
+function showVersion(v) { for (const el of document.querySelectorAll(".app-ver")) el.textContent = v; }
+async function checkUpdate(force) {
+  const r = await fetch(`/api/update${force ? "?force=1" : ""}`);
+  const u = await r.json();
+  showVersion(u.current);
+  if (u.newer) {
+    $("update-ver").textContent = u.latest;
+    if (force || store.get("updateHidden") !== u.latest) $("updatebar").hidden = false;
+  }
+  return u;
+}
+$("autoupdate").checked = store.get("autoUpdate", "1") === "1";
+$("autoupdate").onchange = () => store.set("autoUpdate", $("autoupdate").checked ? "1" : "0");
+if ($("autoupdate").checked) setTimeout(() => checkUpdate(false).catch(() => {}), 3000);
+$("update-get").onclick = () => { fetch("/api/update/open", { method: "POST" }).catch(() => {}); $("updatebar").hidden = true; };
+$("update-later").onclick = () => { store.set("updateHidden", $("update-ver").textContent); $("updatebar").hidden = true; };
+$("aboutbtn").onclick = () => { $("update-status").textContent = ""; $("aboutdlg").showModal(); };
+$("update-now").onclick = async () => {
+  const st = $("update-status");
+  st.textContent = "Checking…";
+  try {
+    const u = await checkUpdate(true);
+    st.textContent = u.error ? "Couldn't reach GitHub. Try again later."
+      : u.newer ? `Version ${u.latest} is available.`
+      : u.latest ? "You have the latest version." : "No releases found.";
+    if (u.newer) $("aboutdlg").close();
+  } catch { st.textContent = "Couldn't check for updates."; }
+};
+
 for (const b of document.querySelectorAll("[data-copy]")) {
   b.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = "Copied"; }
