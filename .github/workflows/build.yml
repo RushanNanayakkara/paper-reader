@@ -21,6 +21,7 @@ jobs:
           - { os: macos-latest,   target: macos-arm64 }
           - { os: ubuntu-22.04,   target: linux-x64 }   # older glibc = runs on more distros
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -55,6 +56,7 @@ jobs:
           echo "mcp=$d/paper-reader-mcp$ext" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test
+        timeout-minutes: 5
         env:
           PAPER_READER_DATA: ${{ runner.temp }}/pr-data
         run: |

@@ -48,6 +48,13 @@ if sys.stdout is None or sys.stderr is None:  # packaged GUI app: no console, so
     _log = open(LOG_FILE, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stdout or _log
     sys.stderr = sys.stderr or _log
+for _s in (sys.stdout, sys.stderr):  # consoles may be cp1252 etc.; never crash on phoneme characters
+    try:
+        _s.reconfigure(errors="backslashreplace")
+    except Exception:
+        pass
+# No dialogs when nobody is there to click them (CI, --self-test, --server-only).
+HEADLESS = bool(os.environ.get("CI")) or any(a in sys.argv for a in ("--self-test", "--server-only"))
 
 
 def log(*args):
@@ -57,6 +64,8 @@ def log(*args):
 def alert(message: str):
     """Show an error to a user who has no console."""
     log("ALERT:", message)
+    if HEADLESS:
+        return
     try:
         if sys.platform == "win32":
             import ctypes
