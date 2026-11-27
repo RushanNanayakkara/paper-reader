@@ -50,8 +50,16 @@ Closing the window quits the app.
 | `W` | Fit to window width |
 | `Ctrl` + mouse wheel | Zoom |
 | `Ctrl` + `Enter` | Read pasted text |
+| `Ctrl` + `S` | Save an annotated copy of the PDF |
 
 Your voice, speed, zoom and citation settings are remembered between sessions.
+
+**Highlights and notes (PDF):** drag across text to highlight it and pick a colour, or click **Comment** to add a
+note to it. Right-click anywhere on a page to pin a note there. Click a highlight or note to change its colour, edit
+or delete it, or read aloud from that point. **Notes** in the top bar opens a list of everything you've marked.
+Notes save automatically and come back whenever you open the same PDF (matched by its contents, so renaming or moving
+the file doesn't matter). **Save annotated copy** (Ctrl+S) writes them into a copy of the PDF as standard annotations
+that other PDF readers show; your original file is never changed.
 
 **What's read:** headings, paragraphs, list items, quotes and table cells.
 Code blocks, `$$ … $$` math blocks and images are shown but skipped.
@@ -91,6 +99,7 @@ Then ask your agent something like *"read me section 4.3 of thesis/ch4.md"*.
   and the update check: one request to GitHub's API for the latest release number when the app starts. It sends nothing about you or your documents, and you can turn it off in **About**.
 - The server listens on `127.0.0.1` only, so other computers can't reach it.
 - Documents sent by agents are kept in memory (the last 10), never written to disk, and the server never reads files from disk itself.
+- Your PDF highlights and notes are stored as small files in Paper Reader's data folder (in `annotations/`), never inside your PDFs unless you save an annotated copy.
 - Requests from other websites to the agent endpoints are rejected.
 - Any HTML inside Markdown is shown as text, never run.
 

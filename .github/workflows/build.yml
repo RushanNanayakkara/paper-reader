@@ -73,6 +73,13 @@ jobs:
           curl -sf -o /dev/null http://127.0.0.1:8765/
           curl -sf -o /dev/null http://127.0.0.1:8765/static/app.js
           curl -sf -o /dev/null http://127.0.0.1:8765/static/pdfjs/pdf.min.mjs
+          # Annotations: save/load round trip, and "Save annotated copy" on a generated PDF (bundled pypdf).
+          KEY=$(printf '%064d' 0)
+          curl -sf -X PUT -H "Content-Type: application/json" -d '{"items":[{"id":"ci"}]}' "http://127.0.0.1:8765/api/annotations/$KEY"
+          curl -sf "http://127.0.0.1:8765/api/annotations/$KEY" | grep -q '"ci"'
+          python -c "import base64,io,json; from pypdf import PdfWriter; w=PdfWriter(); w.add_blank_page(612,792); b=io.BytesIO(); w.write(b); print(json.dumps({'pdf': base64.b64encode(b.getvalue()).decode(), 'name': 'ci.pdf', 'items': [{'id':'h','type':'highlight','page':1,'color':'#ffd400','quads':[[72,700,300,714]],'comment':'ci'},{'id':'n','type':'note','page':1,'color':'#2ea8e5','point':[100,600],'comment':'note'}]}))" > export.json
+          curl -sf -X POST -H "Content-Type: application/json" --data-binary @export.json -o exported.pdf http://127.0.0.1:8765/api/export
+          python -c "from pypdf import PdfReader; a=PdfReader('exported.pdf').pages[0]['/Annots']; assert len(a)==2, a; print('export OK')"
           curl -sf -X POST http://127.0.0.1:8765/api/quit
           sleep 2
 

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Highlights and notes for PDFs.** Drag across text to highlight it in one of five colours, add a comment to any
+  highlight, or right-click a page to pin a note. A **Notes** panel lists them all in page order; click one to jump to it.
+  Clicking a highlight opens it, with a button to read aloud from there.
+- Notes save automatically in Paper Reader's data folder and come back when you open the same PDF again, even if it's
+  renamed or moved. The PDF itself is never changed.
+- **Save annotated copy** (or Ctrl+S) writes your highlights and notes into a copy of the PDF as standard annotations,
+  so they show up in Acrobat, Edge, Chrome, Firefox, Preview, Zotero and other readers.
 - The top bar now stays at the top of the window however far you scroll. While you read it slides out of the way, and moving the mouse to the top edge (or scrolling up) brings it back.
 
 ## 1.0.0 (2026-11-27)

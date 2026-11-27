@@ -151,6 +151,66 @@
   #setup-folder { word-break: break-all; margin: 0; }
 
   /* ----- agents dialog ----- */
+  /* ----- PDF highlights and notes ----- */
+  .annots, .pins { position: absolute; inset: 0; pointer-events: none; }
+  .hl { position: absolute; background: var(--c); opacity: .4; mix-blend-mode: multiply; border-radius: 2px; }
+  .hl.temp { opacity: .3; }
+  .hl.flash { animation: hlflash .9s ease 2; }
+  @keyframes hlflash { 50% { opacity: .85; } }
+  .pin { position: absolute; pointer-events: auto; padding: 0; cursor: pointer; border: 1px solid rgba(0,0,0,.45);
+    background: var(--c); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .pin:hover { border-color: #000; filter: brightness(1.05); }
+  .npin { width: 20px; height: 18px; border-radius: 4px 4px 4px 0; transform: translateY(-2px); }
+  .npin::after { content: ""; position: absolute; left: 4px; right: 4px; top: 5px; height: 6px;
+    border-top: 1.5px solid rgba(0,0,0,.55); border-bottom: 1.5px solid rgba(0,0,0,.55); }
+  .cpin { width: 13px; height: 13px; border-radius: 50% 50% 50% 0; transform: translate(-3px, -9px); }
+  .pin.flash { animation: pinflash .9s ease 2; }
+  @keyframes pinflash { 50% { transform: translateY(-2px) scale(1.35); } }
+  .floating { position: absolute; z-index: 30; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; box-shadow: var(--shadow); padding: 8px; }
+  .floating[hidden] { display: none; }
+  .swatches { display: flex; gap: 6px; align-items: center; }
+  .sw { width: 22px; height: 22px; border-radius: 50%; padding: 0; background: var(--c); border: 2px solid var(--panel);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+  .sw:hover { box-shadow: 0 0 0 2px var(--muted); }
+  .sw.on { box-shadow: 0 0 0 2px var(--ink); }
+  #selbar { display: flex; gap: 10px; align-items: center; }
+  #selbar[hidden] { display: none; }
+  #annpop { width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; }
+  #annpop[hidden] { display: none; }
+  #annpop .top, #annpop .foot { display: flex; align-items: center; gap: 8px; }
+  #annpop .top .hint { flex: 1; text-align: right; }
+  #annpop .foot { justify-content: flex-end; }
+  #annpop .foot .spacer { flex: 1; }
+  #annpop textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  #annpop textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #ctxmenu { padding: 4px; }
+  #ctxmenu button { border: 0; width: 100%; text-align: left; }
+  #notesbtn.on { border-color: var(--accent); color: var(--accent); }
+  #notes { position: fixed; right: 0; top: var(--hdr-h, 53px); bottom: 0; width: 340px; z-index: 9; display: flex; flex-direction: column;
+    background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
+  #notes[hidden] { display: none; }
+  .notes-head, .notes-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
+  .notes-head { border-bottom: 1px solid var(--line); }
+  .notes-head h2 { margin: 0; font-size: 15px; flex: 1; }
+  .notes-head button { padding: 2px 9px; }
+  #notes-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .notes-empty { padding: 8px 6px; line-height: 1.55; font-size: 13px; }
+  .note-item { display: block; width: 100%; text-align: left; border-left: 4px solid var(--c); border-radius: 8px; padding: 8px 10px; line-height: 1.45; }
+  .note-item .meta { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  .note-item .quote { font-style: italic; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .note-item .cmt { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notes-foot { border-top: 1px solid var(--line); flex-direction: column; align-items: stretch; padding-bottom: 14px; }
+  .notes-foot .hint { overflow-wrap: anywhere; }
+  body.notes-open #viewer { padding-right: 356px; }
+  body.notes-open #player { left: calc((100% - 340px) / 2); width: min(calc(100% - 372px), 860px); }
+  @media (max-width: 760px) {
+    #notes { width: 100%; }
+    body.notes-open #viewer { padding-right: 16px; }
+    body.notes-open #player { left: 50%; width: calc(100% - 32px); }
+  }
+
   /* ----- update notice and about dialog ----- */
   #updatebar { position: fixed; top: 60px; right: 16px; z-index: 40; max-width: min(calc(100vw - 32px), 380px);
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 14px;
@@ -189,6 +249,7 @@
   <button id="pastebtn" title="Paste or type text to read">Paste text</button>
   <label class="btn primary" for="file">Open file</label>
   <input id="file" type="file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
+  <button id="notesbtn" title="Highlights and notes in this PDF" hidden>Notes</button>
   <button id="agentsbtn" title="Let AI agents open documents in Paper Reader">Agents</button>
   <button id="aboutbtn" title="Version and updates">About</button>
   <button id="quitbtn" title="Quit Paper Reader" hidden>Quit</button>
@@ -207,6 +268,37 @@
     </div>
     <p class="hint" id="setup-folder"></p>
   </div>
+</div>
+
+<aside id="notes" aria-label="Highlights and notes" hidden>
+  <div class="notes-head"><h2>Highlights and notes</h2><button type="button" id="notes-close" title="Close">×</button></div>
+  <div id="notes-list"></div>
+  <div class="notes-foot">
+    <span class="hint" id="notes-saved"></span>
+    <button type="button" class="primary" id="export" title="Write your highlights and notes into a copy of the PDF (Ctrl+S)">Save annotated copy</button>
+    <span class="hint" id="export-status"></span>
+    <span class="hint">Your notes save automatically in Paper Reader. The copy opens with them in any PDF reader; the original file is never changed.</span>
+  </div>
+</aside>
+
+<div id="selbar" class="floating" role="toolbar" aria-label="Highlight" hidden>
+  <div class="swatches" id="selbar-colors"></div>
+  <button type="button" id="selbar-comment">Comment</button>
+</div>
+
+<div id="annpop" class="floating" role="dialog" aria-label="Edit highlight or note" hidden>
+  <div class="top"><div class="swatches" id="annpop-colors"></div><span class="hint" id="annpop-kind"></span></div>
+  <textarea id="annpop-text" placeholder="Add a comment…" spellcheck="true"></textarea>
+  <div class="foot">
+    <button type="button" id="annpop-delete">Delete</button>
+    <span class="spacer"></span>
+    <button type="button" id="annpop-read">▶ Read from here</button>
+    <button type="button" class="primary" id="annpop-done">Done</button>
+  </div>
+</div>
+
+<div id="ctxmenu" class="floating" role="menu" hidden>
+  <button type="button" role="menuitem" id="ctx-note">Add note here</button>
 </div>
 
 <div id="updatebar" role="status" hidden>
@@ -286,6 +378,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=19"></script>
+<script type="module" src="/static/app.js?v=21"></script>
 </body>
 </html>

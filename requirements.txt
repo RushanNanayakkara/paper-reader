@@ -6,3 +6,4 @@ pydantic==2.14.4
 uvicorn==0.54.0
 soundfile==0.14.0
 certifi==2026.11.20
+pypdf==7.1.0

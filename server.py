@@ -22,6 +22,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
@@ -74,7 +75,7 @@ MODEL_FILES = [
 ]
 
 # Set by the desktop launcher (app_main.py): how the app is shown, how agents connect, how to quit.
-LAUNCH = {"mode": "browser", "mcp_command": None, "on_quit": None}
+LAUNCH = {"mode": "browser", "mcp_command": None, "on_quit": None, "save_dialog": None}
 
 app = FastAPI(title="Paper Reader", version=VERSION)
 
@@ -219,7 +220,84 @@ def health():
 @app.get("/api/info")
 def info():
     return {"version": VERSION, "mode": LAUNCH["mode"], "mcp_command": LAUNCH["mcp_command"],
-            "can_quit": LAUNCH["on_quit"] is not None, "platform": sys.platform}
+            "can_quit": LAUNCH["on_quit"] is not None, "can_save": LAUNCH["save_dialog"] is not None,
+            "platform": sys.platform}
+
+
+# ---------- PDF annotations ----------
+# Highlights and notes are saved per PDF in the data folder, keyed by the SHA-256 of the file's bytes,
+# so they come back whatever the file is called or wherever it is. The PDF itself is never modified;
+# "Save annotated copy" writes a new file (annotations.py).
+_KEY = re.compile(r"[0-9a-f]{64}")
+_annot_lock = threading.Lock()
+
+
+def _annot_path(key: str) -> Path:
+    if not _KEY.fullmatch(key):
+        raise HTTPException(400, "bad document key")
+    return data_dir() / "annotations" / f"{key}.json"
+
+
+@app.get("/api/annotations/{key}")
+def annotations_get(key: str):
+    path = _annot_path(key)
+    if not path.exists():
+        return {"items": []}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"items": [], "error": "the saved annotations couldn't be read"}
+
+
+@app.put("/api/annotations/{key}")
+async def annotations_put(key: str, request: Request):
+    _local_only(request)
+    path = _annot_path(key)
+    body = await request.body()
+    if len(body) > 20_000_000:
+        raise HTTPException(413, "too large")
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise HTTPException(400, "bad JSON")
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise HTTPException(400, "expected {items: [...]}")
+    with _annot_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not data["items"]:
+            path.unlink(missing_ok=True)
+        else:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)  # never leaves a half-written file
+    return {"ok": True}
+
+
+class ExportIn(BaseModel):
+    pdf: str                      # base64 of the original PDF
+    items: list
+    name: str = "document.pdf"
+    dialog: bool = False          # ask where to save (desktop app) instead of returning the file
+
+
+@app.post("/api/export")
+def export_annotated(req: ExportIn, request: Request):
+    _local_only(request)
+    import annotations
+    try:
+        out = annotations.export_pdf(base64.b64decode(req.pdf), req.items)
+    except (annotations.ExportError, ValueError) as e:
+        raise HTTPException(422, str(e))
+    stem = re.sub(r'[\/:*?"<>|\x00-\x1f]+', "_", re.sub(r"\.pdf$", "", req.name, flags=re.I)).strip() or "document"
+    name = f"{stem[:120]} (annotated).pdf"
+    if req.dialog and LAUNCH["save_dialog"]:
+        target = LAUNCH["save_dialog"](name)
+        if not target:
+            return {"saved": None}
+        Path(target).write_bytes(out)
+        return {"saved": str(target)}
+    return Response(out, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}"})
 
 
 # ---------- update check ----------

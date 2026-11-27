@@ -14,6 +14,9 @@ const voiceSel = $("voice"), speedIn = $("speed"), skipCit = $("skipcit");
 // MD   mdNodes:   text nodes of the rendered document with their offset in `stream`
 let mode = null, sentences = [], stream = "";
 let lines = [], pdfDoc = null, renderObserver = null;
+let pageVps = [], pageLines = [];                 // per page: scale-1 viewport, [first, end) line index
+let pdfBytes = null, pdfName = "", docKey = null; // original bytes, file name, SHA-256 (annotation key)
+let annots = [];                                  // highlights and notes of the open PDF
 let mdArticle = null, mdLine = null, mdNodes = [], mdNodeStart = new Map();
 
 // ---------- settings (remembered per browser, best effort) ----------
@@ -43,18 +46,26 @@ async function openFile(file) {
 
 async function openDoc(name, load) {
   stop();
+  await flushAnnots();
+  resetAnnots();
   $("filename").textContent = name;
   renderObserver?.disconnect();
   renderObserver = null;
   pdfDoc = null; lines = []; mdArticle = mdLine = null; mdNodes = []; mdNodeStart = new Map();
   await load();
+  if (mode === "pdf") await loadAnnots();
+  $("notesbtn").hidden = mode !== "pdf";
+  if (mode !== "pdf") showNotesPanel(false);
+  else if (store.get("notesOpen", "0") === "1") showNotesPanel(true);
   window.scrollTo(0, 0);
   player.classList.add("on");
   $("zoombar").hidden = false;
   applyZoom();
   cur = 0;
   updateStatus();
-  nowEl.innerHTML = '<span class="hint">Click any line to start reading from there.</span>';
+  nowEl.innerHTML = mode === "pdf"
+    ? '<span class="hint">Click a line to read from there. Drag across text to highlight it; right-click to add a note.</span>'
+    : '<span class="hint">Click any line to start reading from there.</span>';
   if (!sentences.length) nowEl.textContent = mode === "pdf"
     ? "No readable text found (the PDF may be a scanned image)."
     : "No readable text found in this file.";
@@ -114,7 +125,11 @@ function openText(text, format) {
 async function openPdf(file) {
   mode = "pdf";
   viewer.innerHTML = '<p class="hint"><span class="spin"></span> Reading PDF…</p>';
-  pdfDoc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const buf = await file.arrayBuffer();
+  pdfBytes = new Uint8Array(buf.slice(0)); // PDF.js takes ownership of buf; keep a copy for "Save annotated copy"
+  pdfName = file.name;
+  docKey = await sha256Hex(buf);
+  pdfDoc = await pdfjsLib.getDocument({ data: buf }).promise;
   viewer.innerHTML = "";
   renderObserver?.disconnect();
   renderObserver = new IntersectionObserver(onPageVisible, { rootMargin: "800px 0px" });
@@ -126,9 +141,15 @@ async function openPdf(file) {
     wrap.className = "page";
     wrap.style.aspectRatio = `${vp.width} / ${vp.height}`;
     wrap.dataset.page = p;
+    pageVps[p] = vp;
+    const hlLayer = document.createElement("div");
+    hlLayer.className = "annots"; // highlights, under the clickable lines
     const overlay = document.createElement("div");
     overlay.className = "overlay";
-    wrap.append(overlay);
+    const pinLayer = document.createElement("div");
+    pinLayer.className = "pins"; // note and comment markers, above them
+    wrap.append(hlLayer, overlay, pinLayer);
+    const firstLine = lines.length;
     viewer.append(wrap);
     renderObserver.observe(wrap);
 
@@ -139,11 +160,15 @@ async function openPdf(file) {
       const [l, t, w, h] = ln.rect;
       Object.assign(el.style, { left: l + "%", top: t + "%", width: w + "%", height: h + "%" });
       const idx = lines.length;
-      el.addEventListener("click", () => playFrom(sentenceOfLine(idx)));
+      el.addEventListener("click", (e) => { // a highlighted spot opens its note; anywhere else reads from here
+        const a = highlightAt(e, ln.page);
+        if (a) openPopover(a.id); else playFrom(sentenceOfLine(idx));
+      });
       overlay.append(el);
       ln.el = el;
       lines.push(ln);
     }
+    pageLines[p] = [firstLine, lines.length];
   }
   buildSentences();
 }
@@ -178,7 +203,10 @@ const BASE_W = 900;
 let zoom = store.get("zoom", "1");
 zoom = zoom === "fit" ? "fit" : +zoom || 1;
 
-function pageWidthPx() { return zoom === "fit" ? window.innerWidth - 32 : BASE_W * zoom; }
+function pageWidthPx() {
+  const panel = document.body.classList.contains("notes-open") && window.innerWidth > 760 ? 340 : 0;
+  return zoom === "fit" ? window.innerWidth - 32 - panel : BASE_W * zoom;
+}
 function currentFactor() { return pageWidthPx() / BASE_W; }
 
 function setZoom(z) {
@@ -244,15 +272,29 @@ window.addEventListener("wheel", (e) => {
 applyZoom();
 
 // Group PDF text items into visual lines, with boxes in % of the page.
+// Each line also keeps an x position and width per character (cx, cw; PDF units), estimated from a
+// generic font's proportions scaled to each text item's width, so a drag can select words.
+const measureCtx = document.createElement("canvas").getContext("2d");
+measureCtx.font = "100px sans-serif";
+const charW = new Map();
+function charWidth(ch) {
+  let w = charW.get(ch);
+  if (w === undefined) charW.set(ch, (w = measureCtx.measureText(ch).width || 50));
+  return w;
+}
 function extractLines(content, vp) {
   const out = [];
   let ln = null;
+  const put = (ch, x, w) => { // collapses whitespace exactly like the reading text needs
+    if (/\s/.test(ch)) { if (!ln.text || ln.text.endsWith(" ")) return; ch = " "; }
+    ln.text += ch; ln.cx.push(x); ln.cw.push(w);
+  };
   const flush = () => {
-    if (ln && ln.text.trim()) {
+    if (ln && ln.text.endsWith(" ")) { ln.text = ln.text.slice(0, -1); ln.cx.pop(); ln.cw.pop(); }
+    if (ln && ln.text) {
       const [x1, y1, x2, y2] = vp.convertToViewportRectangle([ln.x0, ln.y - ln.h * 0.28, ln.x1, ln.y + ln.h * 0.9]);
       const l = Math.min(x1, x2), t = Math.min(y1, y2);
       ln.rect = [(l / vp.width) * 100, (t / vp.height) * 100, (Math.abs(x2 - x1) / vp.width) * 100, (Math.abs(y2 - y1) / vp.height) * 100];
-      ln.text = ln.text.replace(/\s+/g, " ").trim();
       out.push(ln);
     }
     ln = null;
@@ -264,14 +306,16 @@ function extractLines(content, vp) {
     const h = Math.hypot(c, d) || it.height || 10;
     if (it.str.trim()) {
       const newLine = !ln || Math.abs(y - ln.y) > h * 0.5 || x < ln.x1 - h * 2 || x > ln.x1 + h * 4;
-      if (newLine) { flush(); ln = { text: "", x0: x, x1: x, y, h }; }
+      if (newLine) { flush(); ln = { text: "", x0: x, x1: x, y, h, cx: [], cw: [] }; }
       const gap = x - ln.x1;
-      if (ln.text && gap > h * 0.12 && !/\s$/.test(ln.text) && !/^\s/.test(it.str)) ln.text += " ";
-      ln.text += it.str;
+      if (ln.text && gap > h * 0.12 && !/\s$/.test(ln.text) && !/^\s/.test(it.str)) put(" ", ln.x1, gap);
+      const chars = it.str.split(""), ws = chars.map(charWidth), total = ws.reduce((s, w) => s + w, 0) || 1;
+      let cxPos = x;
+      chars.forEach((ch, k) => { const w = (ws[k] / total) * it.width; put(ch, cxPos, w); cxPos += w; });
       ln.x1 = Math.max(ln.x1, x + it.width);
       ln.h = Math.max(ln.h, h);
     } else if (ln && it.str.length) {
-      ln.text += " ";
+      put(" ", ln.x1, 0);
     }
     if (it.hasEOL) flush();
   }
@@ -887,3 +931,478 @@ for (const b of document.querySelectorAll("[data-copy]")) {
     setTimeout(() => (b.textContent = "Copy"), 1500);
   });
 }
+
+// ---------- PDF highlights and notes ----------
+// Annotations live in PDF user space (what PDF.js and other readers use) and are drawn in % of the page,
+// so zoom never moves them. They auto-save to the app's data folder, keyed by the PDF's SHA-256.
+// Item: {id, type: "highlight", page, color, quads: [[x1,y1,x2,y2]...], text, comment, created}
+//    or {id, type: "note", page, color, point: [x,y], comment, created}
+const HL_COLORS = [["#ffd400", "Yellow"], ["#ff6666", "Red"], ["#5fb236", "Green"], ["#2ea8e5", "Blue"], ["#a28ae5", "Purple"]];
+let lastColor = store.get("hlColor", HL_COLORS[0][0]);
+let annotTimer = 0, popId = null, pendingParts = null, drag = null, suppressClick = false, ctxPoint = null;
+
+async function sha256Hex(buf) {
+  try {
+    const d = await crypto.subtle.digest("SHA-256", buf);
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch { return null; } // no WebCrypto: annotations still work, but aren't saved
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const pageEl = (p) => viewer.querySelector(`.page[data-page="${p}"]`);
+
+function pdfToPct(p, x, y) {
+  const vp = pageVps[p], [vx, vy] = vp.convertToViewportPoint(x, y);
+  return [(vx / vp.width) * 100, (vy / vp.height) * 100];
+}
+function pctToPdf(p, px, py) { const vp = pageVps[p]; return vp.convertToPdfPoint((px / 100) * vp.width, (py / 100) * vp.height); }
+function rectPct(p, [x1, y1, x2, y2]) {
+  const [a, b] = pdfToPct(p, x1, y1), [c, d] = pdfToPct(p, x2, y2);
+  return [Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b)];
+}
+function pointPct(e, wrap) {
+  const r = wrap.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100];
+}
+// Box (PDF units) around characters [a, b) of a line.
+function lineBox(ln, a = 0, b = ln.text.length) {
+  const xa = ln.cx[a] ?? ln.x0, last = b - 1;
+  const xb = last >= 0 && ln.cx[last] != null ? ln.cx[last] + ln.cw[last] : ln.x1;
+  return [xa, ln.y - ln.h * 0.28, xb, ln.y + ln.h * 0.9];
+}
+
+// ----- picking text with the mouse -----
+// Nearest line and caret position (0..text.length) under a screen point.
+function caretAt(clientX, clientY) {
+  const wrap = document.elementFromPoint(clientX, clientY)?.closest?.(".page");
+  if (!wrap) return null;
+  const p = +wrap.dataset.page, range = pageLines[p];
+  if (!range || range[0] === range[1]) return null;
+  const [x, y] = pctToPdf(p, ...pointPct({ clientX, clientY }, wrap));
+  let best = -1, bestD = Infinity;
+  for (let i = range[0]; i < range[1]; i++) {
+    const ln = lines[i], y0 = ln.y - ln.h * 0.28, y1 = ln.y + ln.h * 0.9;
+    const dy = y < y0 ? y0 - y : y > y1 ? y - y1 : 0;
+    const dx = x < ln.x0 ? ln.x0 - x : x > ln.x1 ? x - ln.x1 : 0;
+    const d = dy * 3 + dx; // prefer the line in the same row of the same column
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  const ln = lines[best];
+  let ch = ln.cx.findIndex((cx, k) => x < cx + ln.cw[k] / 2);
+  if (ch < 0) ch = ln.text.length;
+  return { li: best, ch };
+}
+// Selection between two carets, widened to whole words, as per-line parts [{li, s, e}].
+function selectionParts(a, b) {
+  if (a.li > b.li || (a.li === b.li && a.ch > b.ch)) [a, b] = [b, a];
+  const ta = lines[a.li].text, tb = lines[b.li].text;
+  let s = a.ch, e = b.ch;
+  while (s > 0 && ta[s - 1] !== " ") s--;
+  while (e < tb.length && tb[e] !== " ") e++;
+  const parts = [];
+  for (let li = a.li; li <= b.li; li++) {
+    const tx = lines[li].text;
+    let ps = li === a.li ? s : 0, pe = li === b.li ? e : tx.length;
+    while (ps < pe && tx[ps] === " ") ps++;
+    while (pe > ps && tx[pe - 1] === " ") pe--;
+    if (pe > ps) parts.push({ li, s: ps, e: pe });
+  }
+  return parts;
+}
+function partsText(parts) {
+  let out = "";
+  for (const { li, s, e } of parts) {
+    const piece = lines[li].text.slice(s, e);
+    if (/[A-Za-z]-$/.test(out) && /^[a-z]/.test(piece)) out = out.slice(0, -1) + piece; // re-join hyphenation
+    else out += (out ? " " : "") + piece;
+  }
+  return out;
+}
+function drawTemp(parts) {
+  for (const el of viewer.querySelectorAll(".hl.temp")) el.remove();
+  for (const { li, s, e } of parts || []) {
+    const ln = lines[li], [l, t, w, h] = rectPct(ln.page, lineBox(ln, s, e));
+    const d = document.createElement("div");
+    d.className = "hl temp";
+    Object.assign(d.style, { left: l + "%", top: t + "%", width: w + "%", height: h + "%" });
+    d.style.setProperty("--c", lastColor);
+    pageEl(ln.page)?.querySelector(".annots").append(d);
+  }
+}
+
+viewer.addEventListener("pointerdown", (e) => {
+  if (mode !== "pdf" || e.button !== 0 || e.pointerType === "touch" || e.target.closest(".pin")) return;
+  if (!e.target.closest(".page")) return;
+  const c = caretAt(e.clientX, e.clientY);
+  if (!c) return;
+  drag = { start: c, x: e.clientX, y: e.clientY, moved: false, parts: null };
+  e.preventDefault(); // no native image drag or text selection
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+  drag.moved = true;
+  const c = caretAt(e.clientX, e.clientY);
+  if (c) { drag.parts = selectionParts(drag.start, c); drawTemp(drag.parts); }
+  // keep scrolling while dragging near the top or bottom edge
+  const bottom = window.innerHeight - player.offsetHeight - 30;
+  if (e.clientY < 90) window.scrollBy(0, -12); else if (e.clientY > bottom) window.scrollBy(0, 12);
+});
+document.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (!d.moved) return; // a plain click: the line reads from there
+  suppressClick = true;
+  setTimeout(() => (suppressClick = false), 0);
+  if (!d.parts?.length) return drawTemp(null);
+  pendingParts = d.parts;
+  showFloating($("selbar"), { left: e.clientX + window.scrollX - 20, top: e.clientY + window.scrollY + 14 });
+});
+viewer.addEventListener("click", (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+// ----- creating, changing, deleting -----
+function addHighlight(parts, color) {
+  const byPage = new Map(); // a PDF annotation belongs to one page, so split selections across pages
+  for (const pt of parts) {
+    const p = lines[pt.li].page;
+    if (!byPage.has(p)) byPage.set(p, []);
+    byPage.get(p).push(pt);
+  }
+  const made = [];
+  for (const [page, ps] of byPage) {
+    const a = { id: newId(), type: "highlight", page, color, text: partsText(ps), comment: "", created: Date.now(),
+      quads: ps.map(({ li, s, e }) => lineBox(lines[li], s, e).map((v) => Math.round(v * 100) / 100)) };
+    annots.push(a);
+    made.push(a);
+  }
+  lastColor = color;
+  store.set("hlColor", color);
+  annotsChanged();
+  return made;
+}
+function findAnnot(id) { return annots.find((a) => a.id === id); }
+function removeAnnot(id) { annots = annots.filter((a) => a.id !== id); annotsChanged(); }
+function highlightAt(e, page) {
+  const wrap = pageEl(page);
+  if (!wrap || !annots.length) return null;
+  const [px, py] = pointPct(e, wrap);
+  return [...annots].reverse().find((a) => a.page === page && a.type === "highlight" && a.quads.some((q) => {
+    const [l, t, w, h] = rectPct(page, q);
+    return px >= l && px <= l + w && py >= t && py <= t + h;
+  })) || null;
+}
+
+// ----- drawing -----
+function renderAnnots() {
+  for (const L of viewer.querySelectorAll(".annots, .pins")) L.replaceChildren();
+  if (mode !== "pdf") return;
+  for (const a of annots) {
+    const wrap = pageEl(a.page);
+    if (!wrap || !pageVps[a.page]) continue;
+    if (a.type === "highlight") {
+      let last = null;
+      for (const q of a.quads) {
+        const [l, t, w, h] = rectPct(a.page, q);
+        const d = document.createElement("div");
+        d.className = "hl";
+        d.dataset.id = a.id;
+        Object.assign(d.style, { left: l + "%", top: t + "%", width: w + "%", height: h + "%" });
+        d.style.setProperty("--c", a.color);
+        wrap.querySelector(".annots").append(d);
+        last = [l + w, t];
+      }
+      if (a.comment?.trim() && last) addPin(wrap, a, last[0], last[1], "pin cpin", "Comment");
+    } else {
+      const [x, y] = pdfToPct(a.page, ...a.point);
+      addPin(wrap, a, x, y, "pin npin", "Note");
+    }
+  }
+  renderNotesList();
+}
+function addPin(wrap, a, x, y, cls, label) {
+  const b = document.createElement("button");
+  b.className = cls;
+  b.dataset.id = a.id;
+  b.title = (a.comment || "").slice(0, 200) || label;
+  b.setAttribute("aria-label", label);
+  b.style.left = x + "%";
+  b.style.top = y + "%";
+  b.style.setProperty("--c", a.color);
+  b.onclick = (e) => { e.stopPropagation(); openPopover(a.id); };
+  wrap.querySelector(".pins").append(b);
+}
+
+// ----- floating bars: selection toolbar, note editor, right-click menu -----
+function showFloating(el, { left, top }) {
+  el.hidden = false;
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const maxL = window.scrollX + window.innerWidth - w - 8, maxT = window.scrollY + window.innerHeight - h - 8;
+  el.style.left = Math.max(window.scrollX + 8, Math.min(left, maxL)) + "px";
+  el.style.top = Math.max(window.scrollY + 8, Math.min(top, maxT)) + "px";
+}
+function hideSelBar() { $("selbar").hidden = true; pendingParts = null; drawTemp(null); }
+function hideCtx() { $("ctxmenu").hidden = true; ctxPoint = null; }
+
+function swatches(container, onPick) {
+  for (const [c, name] of HL_COLORS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sw";
+    b.dataset.color = c;
+    b.title = name;
+    b.setAttribute("aria-label", name);
+    b.style.setProperty("--c", c);
+    b.onclick = () => onPick(c);
+    container.append(b);
+  }
+}
+swatches($("selbar-colors"), (c) => { const parts = pendingParts; hideSelBar(); if (parts) addHighlight(parts, c); });
+$("selbar-comment").onclick = () => {
+  const parts = pendingParts;
+  hideSelBar();
+  if (parts) { const [a] = addHighlight(parts, lastColor); openPopover(a.id, true); }
+};
+swatches($("annpop-colors"), (c) => {
+  const a = findAnnot(popId);
+  if (!a) return;
+  a.color = c;
+  if (a.type === "highlight") { lastColor = c; store.set("hlColor", c); }
+  markSwatch(c);
+  annotsChanged();
+});
+function markSwatch(c) { for (const b of $("annpop-colors").children) b.classList.toggle("on", b.dataset.color === c); }
+
+function openPopover(id, focus = true) {
+  const a = findAnnot(id);
+  if (!a) return;
+  closePopover();
+  popId = id;
+  const pop = $("annpop");
+  $("annpop-kind").textContent = a.type === "note" ? `Note · page ${a.page}` : `Highlight · page ${a.page}`;
+  $("annpop-text").value = a.comment || "";
+  $("annpop-read").hidden = a.type !== "highlight";
+  markSwatch(a.color);
+  const els = [...viewer.querySelectorAll(`[data-id="${id}"]`)];
+  const rs = els.map((el) => el.getBoundingClientRect());
+  const box = rs.length
+    ? { l: Math.min(...rs.map((r) => r.left)), b: Math.max(...rs.map((r) => r.bottom)), t: Math.min(...rs.map((r) => r.top)) }
+    : { l: window.innerWidth / 2 - 150, b: window.innerHeight / 3, t: window.innerHeight / 3 };
+  pop.hidden = false;
+  const below = box.b + 8 + pop.offsetHeight < window.innerHeight - player.offsetHeight - 16;
+  showFloating(pop, { left: box.l + window.scrollX, top: (below ? box.b + 8 : box.t - pop.offsetHeight - 8) + window.scrollY });
+  for (const el of els) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+  if (focus) $("annpop-text").focus({ preventScroll: true });
+}
+function closePopover() {
+  if (popId == null) return;
+  const a = findAnnot(popId);
+  popId = null;
+  $("annpop").hidden = true;
+  if (a && a.type === "note" && !a.comment?.trim()) removeAnnot(a.id); // an empty note is just clutter
+  else if (a) renderAnnots(); // show or hide its comment marker
+}
+$("annpop-text").addEventListener("input", (e) => {
+  const a = findAnnot(popId);
+  if (!a) return;
+  a.comment = e.target.value;
+  annotsChanged(false);
+});
+$("annpop-text").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closePopover(); }
+});
+$("annpop-delete").onclick = () => { const id = popId; popId = null; $("annpop").hidden = true; removeAnnot(id); };
+$("annpop-done").onclick = () => closePopover();
+$("annpop-read").onclick = () => {
+  const a = findAnnot(popId);
+  closePopover();
+  if (!a) return;
+  const [x1, y1, x2, y2] = a.quads[0], range = pageLines[a.page] || [0, 0];
+  for (let i = range[0]; i < range[1]; i++) {
+    const [l, b, r, t] = lineBox(lines[i]);
+    if (Math.min(r, Math.max(x1, x2)) > Math.max(l, Math.min(x1, x2)) && Math.min(t, Math.max(y1, y2)) > Math.max(b, Math.min(y1, y2))) {
+      return playFrom(sentenceOfLine(i));
+    }
+  }
+};
+
+viewer.addEventListener("contextmenu", (e) => {
+  const wrap = mode === "pdf" && e.target.closest(".page");
+  if (!wrap || !pageVps[+wrap.dataset.page]) return;
+  e.preventDefault();
+  const p = +wrap.dataset.page;
+  ctxPoint = { page: p, point: pctToPdf(p, ...pointPct(e, wrap)).map((v) => Math.round(v * 100) / 100) };
+  showFloating($("ctxmenu"), { left: e.clientX + window.scrollX, top: e.clientY + window.scrollY });
+});
+$("ctx-note").onclick = () => {
+  const at = ctxPoint;
+  hideCtx();
+  if (!at) return;
+  const a = { id: newId(), type: "note", page: at.page, point: at.point, color: lastColor, comment: "", created: Date.now() };
+  annots.push(a);
+  annotsChanged();
+  openPopover(a.id, true);
+};
+
+// Clicking anywhere else closes whatever is floating.
+document.addEventListener("pointerdown", (e) => {
+  if (e.target.closest?.("#annpop, #selbar, #ctxmenu")) return;
+  if (!$("selbar").hidden) hideSelBar();
+  if (!$("ctxmenu").hidden) hideCtx();
+  if (popId != null && !e.target.closest?.(".pin")) closePopover();
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { hideSelBar(); hideCtx(); if (popId != null) closePopover(); }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S") && mode === "pdf") { e.preventDefault(); exportAnnotated(); }
+});
+
+// ----- notes panel -----
+function showNotesPanel(on) {
+  $("notes").hidden = !on;
+  document.body.classList.toggle("notes-open", on);
+  $("notesbtn").classList.toggle("on", on);
+  store.set("notesOpen", on ? "1" : "0");
+  if (zoom === "fit") { applyZoom(); rerenderSoon(); }
+}
+$("notesbtn").onclick = () => showNotesPanel($("notes").hidden);
+$("notes-close").onclick = () => showNotesPanel(false);
+
+function annotOrder(a) { // page, then top to bottom, then left to right
+  const [x, y] = a.type === "note" ? a.point : [Math.min(...a.quads.map((q) => q[0])), Math.max(...a.quads.map((q) => q[3]))];
+  const [px, py] = pdfToPct(a.page, x, y);
+  return a.page * 1e6 + Math.round(py * 100) * 10 + px / 100;
+}
+function renderNotesList() {
+  const list = $("notes-list");
+  list.replaceChildren();
+  $("notesbtn").textContent = annots.length ? `Notes (${annots.length})` : "Notes";
+  if (!annots.length) {
+    list.innerHTML = '<p class="hint notes-empty">Drag across text to highlight it, then pick a colour or add a comment.<br><br>Right-click a page to pin a note anywhere.</p>';
+    return;
+  }
+  for (const a of annots.filter((x) => pageVps[x.page]).sort((x, y) => annotOrder(x) - annotOrder(y))) {
+    const b = document.createElement("button");
+    b.className = "note-item";
+    b.style.setProperty("--c", a.color);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = `Page ${a.page} · ${a.type === "note" ? "Note" : "Highlight"}`;
+    b.append(meta);
+    if (a.type === "highlight" && a.text) {
+      const q = document.createElement("div");
+      q.className = "quote";
+      q.textContent = a.text;
+      b.append(q);
+    }
+    if (a.comment?.trim()) {
+      const c = document.createElement("div");
+      c.className = "cmt";
+      c.textContent = a.comment;
+      b.append(c);
+    }
+    b.onclick = () => goToAnnot(a.id);
+    list.append(b);
+  }
+}
+function goToAnnot(id) {
+  const el = viewer.querySelector(`[data-id="${id}"]`);
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  window.scrollBy({ top: r.top - window.innerHeight * 0.35, left: r.left < 0 || r.right > window.innerWidth ? r.left - 40 : 0 });
+  setTimeout(() => openPopover(id), 60);
+}
+
+// ----- saving -----
+function setSaved(text) { $("notes-saved").textContent = text; }
+function annotsChanged(redraw = true) {
+  if (redraw) renderAnnots();
+  else renderNotesList();
+  if (!docKey) return setSaved("Notes can't be saved in this window.");
+  setSaved("Saving…");
+  clearTimeout(annotTimer);
+  annotTimer = setTimeout(() => { annotTimer = 0; saveAnnots(docKey, annots); }, 400);
+}
+async function saveAnnots(key, items) {
+  try {
+    const r = await fetch(`/api/annotations/${key}`, {
+      method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: 1, name: pdfName, updated: new Date().toISOString(), items }),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    if (key === docKey) setSaved(items.length ? "Saved" : "");
+  } catch {
+    if (key === docKey) setSaved("Couldn't save your notes. They're kept while this window is open.");
+  }
+}
+async function flushAnnots() {
+  if (!annotTimer) return;
+  clearTimeout(annotTimer);
+  annotTimer = 0;
+  if (docKey) await saveAnnots(docKey, annots);
+}
+window.addEventListener("pagehide", () => { flushAnnots(); });
+function resetAnnots() {
+  hideSelBar(); hideCtx();
+  popId = null; $("annpop").hidden = true;
+  annots = []; docKey = null; pdfBytes = null; pdfName = ""; pageVps = []; pageLines = [];
+  setSaved("");
+  $("export-status").textContent = "";
+}
+async function loadAnnots() {
+  annots = [];
+  if (docKey) {
+    try {
+      const d = await (await fetch(`/api/annotations/${docKey}`)).json();
+      annots = (Array.isArray(d.items) ? d.items : []).filter((a) => a && a.id && pageVps[a.page]
+        && ((a.type === "highlight" && Array.isArray(a.quads) && a.quads.length) || (a.type === "note" && Array.isArray(a.point))));
+      if (d.error) setSaved(d.error);
+    } catch {}
+  }
+  renderAnnots();
+  if (annots.length) setSaved(`${annots.length} saved note${annots.length > 1 ? "s" : ""} restored.`);
+}
+
+// ----- "Save annotated copy": writes the annotations into a new PDF (the original is never changed) -----
+async function exportAnnotated() {
+  if (mode !== "pdf" || !pdfBytes) return;
+  const st = $("export-status"), btn = $("export");
+  if (!annots.length) { showNotesPanel(true); st.textContent = "Add a highlight or note first."; return; }
+  btn.disabled = true;
+  st.textContent = "Preparing…";
+  try {
+    const b64 = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result).split(",")[1]);
+      fr.onerror = () => rej(fr.error);
+      fr.readAsDataURL(new Blob([pdfBytes], { type: "application/pdf" }));
+    });
+    const dialog = !!appInfo?.can_save;
+    const r = await fetch("/api/export", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pdf: b64, items: annots, name: pdfName, dialog }),
+    });
+    if (!r.ok) {
+      let msg = "HTTP " + r.status;
+      try { msg = (await r.json()).detail || msg; } catch {}
+      throw new Error(msg);
+    }
+    if (dialog) {
+      const j = await r.json();
+      st.textContent = j.saved ? `Saved: ${j.saved}` : "";
+    } else {
+      const url = URL.createObjectURL(await r.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = pdfName.replace(/\.pdf$/i, "") + " (annotated).pdf";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      st.textContent = "Downloaded the annotated copy.";
+    }
+  } catch (err) {
+    st.textContent = "Couldn't save the copy: " + (err.message || err);
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("export").onclick = exportAnnotated;

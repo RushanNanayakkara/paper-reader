@@ -13,7 +13,7 @@ VERSION = next(l.split('"')[1] for l in (ROOT / "server.py").read_text().splitli
 datas = [(str(ROOT / "static"), "static"),
          (str(ROOT / "LICENSE"), "."), (str(ROOT / "THIRD_PARTY_NOTICES.md"), ".")]
 binaries = []
-hiddenimports = collect_submodules("uvicorn") + ["server"]
+hiddenimports = collect_submodules("uvicorn") + ["server", "annotations"]
 # The speech stack loads data files and native libraries at runtime (espeak-ng, onnxruntime...).
 for pkg in ("kokoro_onnx", "espeakng_loader", "phonemizer", "onnxruntime", "soundfile", "certifi"):
     d, b, h = collect_all(pkg)

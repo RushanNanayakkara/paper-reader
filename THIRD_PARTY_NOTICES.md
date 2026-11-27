@@ -32,6 +32,7 @@ The full text of the GPL-3.0 is at https://www.gnu.org/licenses/gpl-3.0.txt.
 | Uvicorn | 0.54.0 | BSD-3-Clause | https://github.com/encode/uvicorn |
 | python-soundfile (+ libsndfile) | 0.14.0 | BSD-3-Clause (libsndfile: LGPL-2.1) | https://github.com/bastibe/python-soundfile |
 | certifi | 2026.11.20 | MPL-2.0 | https://github.com/certifi/python-certifi |
+| pypdf | 7.1.0 | BSD-3-Clause | https://github.com/py-pdf/pypdf |
 | pywebview (Windows, macOS) | 6.2.1 | BSD-3-Clause | https://github.com/r0x0r/pywebview |
 | pythonnet, clr-loader (Windows) | 3.2.1 / 0.3.1 | MIT | https://github.com/pythonnet/pythonnet |
 | bottle, proxy_tools (Windows, via pywebview) | 0.13.4 / 0.1.0 | MIT | https://github.com/bottlepy/bottle |

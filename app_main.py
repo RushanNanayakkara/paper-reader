@@ -112,6 +112,16 @@ def show_webview(url: str, data: Path, set_quit) -> bool:
     try:
         win = webview.create_window("Paper Reader", url, width=1240, height=920, min_size=(520, 420), text_select=True)
         set_quit(win.destroy)  # a quit request (e.g. from the page) closes the window, which ends the app
+
+        def save_dialog(name: str):
+            kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+            res = win.create_file_dialog(kind, save_filename=name, file_types=("PDF files (*.pdf)",))
+            if not res:
+                return None
+            path = res if isinstance(res, str) else res[0]
+            return path if path.lower().endswith(".pdf") else path + ".pdf"
+        import server  # already loaded by main()
+        server.LAUNCH["save_dialog"] = save_dialog
         # Keep localStorage (voice, speed, zoom...) between runs.
         webview.start(private_mode=False, storage_path=str(data / "webview"))
         return True
