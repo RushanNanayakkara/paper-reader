@@ -5,7 +5,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/pdfjs/pdf.worker.min.mjs?v=3";
 const $ = (id) => document.getElementById(id);
 const viewer = $("viewer"), drop = $("drop"), player = $("player");
 const playBtn = $("play"), statusEl = $("status"), nowEl = $("now");
-const voiceSel = $("voice"), speedIn = $("speed"), skipCit = $("skipcit");
+const voiceSel = $("voice"), speedIn = $("speed"), skipCit = $("skipcit"), skipBr = $("skipbr");
 
 // ---------- document model ----------
 // mode:      "pdf" | "md" | null (nothing open)
@@ -452,8 +452,45 @@ function sentenceOfLine(li) {
   return i < 0 ? 0 : i;
 }
 
+// Bracketed spans of the whole stream, so a ( ... ) that runs across sentences is skipped too.
+// Outermost matched pairs only; a stray ")" (as in "a) item") or an opener that never closes is ignored,
+// and so is a "pair" more than BR_MAX characters apart, so one unmatched "(" can't silence a page.
+const BR_OPEN = { "(": ")", "[": "]", "{": "}" }, BR_CLOSE = { ")": "(", "]": "[", "}": "{" }, BR_MAX = 1500;
+let brStream = null, brRanges = [];
+function bracketRanges() {
+  if (brStream === stream) return brRanges;
+  const out = [], stack = [];
+  for (let i = 0; i < stream.length; i++) {
+    const c = stream[i];
+    if (BR_OPEN[c]) stack.push([c, i]);
+    else if (BR_CLOSE[c]) {
+      const k = stack.findLastIndex(([o]) => o === BR_CLOSE[c]);
+      if (k < 0) continue;
+      const [, at] = stack[k];
+      stack.length = k;
+      if (i - at > BR_MAX) continue;
+      while (out.length && out[out.length - 1][0] >= at) out.pop(); // drop pairs nested inside this one
+      out.push([at, i + 1]);
+    }
+  }
+  brStream = stream; brRanges = out;
+  return out;
+}
+function withoutBrackets(a, b) {
+  let t = "", pos = a;
+  for (const [x, y] of bracketRanges()) {
+    if (y <= a) continue;
+    if (x >= b) break;
+    if (x > pos) t += stream.slice(pos, x);
+    pos = Math.max(pos, y);
+  }
+  if (pos < b) t += stream.slice(pos, b);
+  return t.replace(/\s+([,.;:!?])/g, "$1").replace(/\s{2,}/g, " ");
+}
+
 function speakable(s) {
-  let t = stream.slice(s.start, s.end);
+  let t = skipBr.checked ? withoutBrackets(s.start, s.end) : stream.slice(s.start, s.end);
+  if (!/[A-Za-z0-9]/.test(t)) return "";
   if (skipCit.checked) {
     t = t.replace(/\s?\[\s*\d+(?:\s*[,–-]\s*\d+)*\s*\]/g, "");                                   // [12], [3, 4], [5–7]
     t = t.replace(/\s?\((?:[^()]*?\b(?:19|20)\d{2}[a-z]?(?:\s*;\s*)?)+\)/g, (x) => (/[A-Z][a-z]/.test(x) ? "" : x)); // (Smith et al., 2020; ...)
@@ -466,7 +503,7 @@ const audio = new Audio();
 let cur = 0, playing = false, token = 0, rafId = 0;
 const cache = new Map(); // key -> Promise<objectURL>
 
-function keyFor(i) { return `${i}|${voiceSel.value}|${speedIn.value}|${skipCit.checked}`; }
+function keyFor(i) { return `${i}|${voiceSel.value}|${speedIn.value}|${skipCit.checked}|${skipBr.checked}`; }
 
 function getAudio(i) {
   const k = keyFor(i);
@@ -499,6 +536,7 @@ function trimCache() {
 async function playFrom(i) {
   if (!sentences.length) return;
   i = Math.max(0, Math.min(i, sentences.length - 1));
+  while (i + 1 < sentences.length && !speakable(sentences[i])) i++; // a sentence that's all brackets
   const my = ++token;
   cur = i; playing = true;
   audio.pause();
@@ -519,7 +557,8 @@ async function playFrom(i) {
     audio.playbackRate = 1;
     await audio.play();
     updateStatus();
-    for (let k = 1; k <= 2 && i + k < sentences.length; k++) getAudio(i + k); // prefetch
+    for (let k = 1, n = 0; n < 2 && i + k < sentences.length; k++) // prefetch the next two that have words
+      if (speakable(sentences[i + k])) { getAudio(i + k); n++; }
     tick();
   } catch (err) {
     if (my !== token) return;
@@ -645,6 +684,7 @@ $("next").onclick = () => playFrom(cur + 1);
 function settingsChanged() {
   $("speedv").textContent = (+speedIn.value).toFixed(2) + "×";
   store.set("voice", voiceSel.value); store.set("speed", speedIn.value); store.set("skipcit", skipCit.checked ? "1" : "0");
+  store.set("skipbr", skipBr.checked ? "1" : "0");
   trimCache();
   if (playing) playFrom(cur);
 }
@@ -652,6 +692,7 @@ voiceSel.onchange = settingsChanged;
 speedIn.onchange = settingsChanged;
 speedIn.oninput = () => ($("speedv").textContent = (+speedIn.value).toFixed(2) + "×");
 skipCit.onchange = settingsChanged;
+skipBr.onchange = settingsChanged;
 
 document.addEventListener("keydown", (e) => {
   if (e.target.matches?.("input, select, textarea") || !mode || document.querySelector("dialog[open]") || !$("setup").hidden) return;
@@ -795,6 +836,7 @@ async function loadVoices() {
 }
 speedIn.value = store.get("speed", "1");
 skipCit.checked = store.get("skipcit", "1") === "1";
+skipBr.checked = store.get("skipbr", "0") === "1";
 $("speedv").textContent = (+speedIn.value).toFixed(2) + "×";
 
 // ---------- first launch: voice model download ----------

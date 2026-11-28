@@ -8,7 +8,7 @@ highlights the line being read, so you can follow along.
 - **Follow along.** The current sentence is shaded, and the line being spoken is highlighted.
 - **Click any line** to start reading from there.
 - **Made for papers.** It can skip citations like `[12]` and `(Smith et al., 2020)`,
-  rejoins words hyphenated across line breaks, and ignores the arXiv side stamp.
+  or everything in brackets (asides, equation numbers, abbreviations), rejoins words hyphenated across line breaks, and ignores the arXiv side stamp.
 - **28 English voices** (US and UK) with adjustable speed, from [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M).
 - **Zoom** for big screens, with sharp re-rendering and reading that follows across columns.
 - **Agent-ready.** It includes an [MCP](https://modelcontextprotocol.io) server, so AI agents
@@ -52,7 +52,7 @@ Closing the window quits the app.
 | `Ctrl` + `Enter` | Read pasted text |
 | `Ctrl` + `S` | Save an annotated copy of the PDF |
 
-Your voice, speed, zoom and citation settings are remembered between sessions.
+Your voice, speed, zoom, citation and bracket settings are remembered between sessions.
 
 **Highlights and notes (PDF):** drag across text to highlight it and pick a colour, or click **Comment** to add a
 note to it. Right-click anywhere on a page to pin a note there. Click a highlight or note to change its colour, edit

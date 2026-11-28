@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (2026-11-28)
+
+- **Skip brackets** option next to Skip citations: when it's on, nothing inside `( )`, `[ ]` or `{ }` is read aloud,
+  even when the brackets run across sentences. Off by default.
+
 ## 1.1.0 (2026-11-27)
 
 - **Highlights and notes for PDFs.** Drag across text to highlight it in one of five colours, add a comment to any
