@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 (2026-12-01)
+
+- **Bookmarks.** Paper Reader remembers where you stopped reading each document (PDF, Markdown or text). When you
+  open it again, the bottom bar offers **Continue reading** from that spot.
+- Add as many bookmarks as you like: **B** bookmarks the sentence being read (or removes its bookmark), **Shift+B**
+  jumps to the next one, and the new bookmark button next to ⏭ lists them all with a delete button on each. In PDFs a
+  small ribbon in the margin marks each bookmarked line. Bookmarks and reading positions are matched by the document's
+  contents, so renaming or moving a file doesn't lose them.
+
 ## 1.2.0 (2026-11-28)
 
 - **Skip brackets** option next to Skip citations: when it's on, nothing inside `( )`, `[ ]` or `{ }` is read aloud,

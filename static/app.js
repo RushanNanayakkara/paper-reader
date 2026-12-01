@@ -47,7 +47,9 @@ async function openFile(file) {
 async function openDoc(name, load) {
   stop();
   await flushAnnots();
+  await bmSave();
   resetAnnots();
+  bmReset();
   $("filename").textContent = name;
   renderObserver?.disconnect();
   renderObserver = null;
@@ -69,6 +71,8 @@ async function openDoc(name, load) {
   if (!sentences.length) nowEl.textContent = mode === "pdf"
     ? "No readable text found (the PDF may be a scanned image)."
     : "No readable text found in this file.";
+  await bmLoad();
+  bmPrompt();
 }
 
 // ---------- paste dialog ----------
@@ -557,6 +561,7 @@ async function playFrom(i) {
     audio.playbackRate = 1;
     await audio.play();
     updateStatus();
+    bmNoteProgress();
     for (let k = 1, n = 0; n < 2 && i + k < sentences.length; k++) // prefetch the next two that have words
       if (speakable(sentences[i + k])) { getAudio(i + k); n++; }
     tick();
@@ -583,7 +588,7 @@ audio.addEventListener("ended", () => {
 
 function togglePlay() {
   if (!sentences.length) return;
-  if (playing) { playing = false; token++; audio.pause(); setPlayIcon(); return; }
+  if (playing) { playing = false; token++; audio.pause(); setPlayIcon(); bmSave(); return; }
   if (audio.src && audio.currentTime > 0 && !audio.ended && audio.dataset.idx == cur && audio.dataset.key === keyFor(cur)) {
     playing = true; audio.play(); setPlayIcon(); tick();
   } else playFrom(cur);
@@ -706,6 +711,7 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight") { e.preventDefault(); playFrom(cur + 1); }
   else if (e.code === "ArrowLeft") { e.preventDefault(); playFrom(cur - 1); }
+  else if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.shiftKey ? bmNext() : bmToggle(); }
 });
 
 // ---------- documents sent by an agent (mcp_server.py) ----------
@@ -1471,3 +1477,201 @@ async function exportAnnotated() {
   }
 }
 $("export").onclick = exportAnnotated;
+
+// ---------- bookmarks and "continue where you stopped" ----------
+// Per document, saved in Paper Reader's data folder: `marks` are the bookmarks you set (B) and `last` is where
+// reading last stopped (saved as you listen). Each is {i, snip, where, at}; `snip`, the start of the sentence,
+// finds the spot again if the sentence numbering ever shifts. PDFs use the same key as their notes;
+// Markdown and text use a hash of their text.
+const bmBtn = $("bmbtn"), bmMenu = $("bmmenu");
+const BM_MAX = 500;
+let bmKey = null, bm = {}, bmDirty = false, bmTimer = 0;
+
+const sentText = (i) => stream.slice(sentences[i].start, sentences[i].end).replace(/\s+/g, " ").trim();
+function bmPlace(i) {
+  if (mode === "pdf") { const l = lines[sentences[i]?.lineIdx?.[0]]; return l ? `page ${l.page}` : ""; }
+  return `${Math.round((100 * i) / Math.max(1, sentences.length - 1))}%`;
+}
+function bmEntry(i) { return { id: newId(), i, snip: sentText(i).slice(0, 80), where: bmPlace(i), at: Date.now() }; }
+function bmResolve(e) {
+  if (!e || !sentences.length || !Number.isInteger(e.i)) return -1;
+  const i = Math.max(0, Math.min(e.i, sentences.length - 1));
+  if (!e.snip || sentText(i).startsWith(e.snip)) return i;
+  const j = findSentence(e.snip);
+  return j >= 0 ? j : i;
+}
+// Bookmarks resolved to sentence indexes, in reading order, one per sentence.
+function bmList() {
+  const seen = new Set(), out = [];
+  for (const m of bm.marks || []) {
+    const i = bmResolve(m);
+    if (i >= 0 && !seen.has(i)) { seen.add(i); out.push({ m, i }); }
+  }
+  return out.sort((a, b) => a.i - b.i);
+}
+
+async function bmSave(keepalive = false) {
+  clearTimeout(bmTimer); bmTimer = 0;
+  if (!bmKey || !bmDirty) return;
+  bmDirty = false;
+  const body = {};
+  if (bm.marks?.length) body.marks = bm.marks;
+  if (bm.last) body.last = bm.last;
+  try {
+    const r = await fetch(`/api/bookmarks/${bmKey}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive,
+    });
+    if (!r.ok) throw new Error(r.status);
+  } catch { bmDirty = true; }
+}
+window.addEventListener("pagehide", () => { bmSave(true); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") bmSave(true); });
+
+function bmReset() { bmKey = null; bm = {}; bmDirty = false; clearTimeout(bmTimer); bmTimer = 0; bmMenu.hidden = true; bmChanged(false); }
+async function bmLoad() {
+  if (!sentences.length) return;
+  const key = mode === "pdf" ? docKey : await sha256Hex(new TextEncoder().encode(stream));
+  if (!key) return;
+  bmKey = key;
+  try {
+    const d = await (await fetch(`/api/bookmarks/${key}`)).json();
+    if (key === bmKey && d && typeof d === "object") {
+      bm = d;
+      if (!Array.isArray(bm.marks)) bm.marks = [];
+      if (bm.mark) { bm.marks.push({ id: newId(), ...bm.mark }); delete bm.mark; bmDirty = true; } // single bookmark (dev build)
+    }
+  } catch {}
+  bmChanged(false);
+}
+
+// Called each time a sentence starts playing; saves at most every few seconds (and on pause / close).
+function bmNoteProgress() {
+  if (!bmKey || !sentences.length || bm.last?.i === cur) return;
+  bm.last = bmEntry(cur);
+  delete bm.last.id;
+  bmDirty = true;
+  if (!bmTimer) bmTimer = setTimeout(bmSave, 4000);
+}
+
+function bmChanged(save = true) {
+  if (save) { bmDirty = true; bmSave(); }
+  const n = bmList().length;
+  bmBtn.classList.toggle("on", n > 0);
+  bmBtn.title = n ? `${n} bookmark${n > 1 ? "s" : ""} (B adds or removes one at the current sentence)` : "Bookmarks (B)";
+  bmMarkers();
+  if (!bmMenu.hidden) bmFillMenu();
+}
+
+// B: bookmark the current sentence, or remove its bookmark if it already has one.
+function bmToggle() {
+  if (!sentences.length || !bmKey) return;
+  const here = bmList().find((b) => b.i === cur);
+  if (here) {
+    bm.marks = bm.marks.filter((m) => m !== here.m);
+    nowEl.textContent = `Bookmark at ${bmPlace(cur)} removed.`;
+  } else {
+    if ((bm.marks ||= []).length >= BM_MAX) { nowEl.textContent = `You can have up to ${BM_MAX} bookmarks in a document.`; return; }
+    const m = bmEntry(cur);
+    bm.marks.push(m);
+    nowEl.textContent = `Bookmarked at ${m.where}: “${m.snip}${sentText(cur).length > 80 ? "…" : ""}”`;
+  }
+  bmChanged();
+}
+function bmJump(i, play) {
+  if (i < 0) return;
+  if (play || playing) playFrom(i); else goTo(i);
+}
+// Shift+B: the next bookmark after the current sentence (wrapping round to the first).
+function bmNext() {
+  const list = bmList();
+  if (!list.length) { nowEl.textContent = "No bookmarks in this document yet. Press B to add one."; return; }
+  bmJump((list.find((b) => b.i > cur) || list[0]).i, false);
+}
+function bmRemove(m) { bm.marks = (bm.marks || []).filter((x) => x !== m); bmChanged(); }
+
+// Small ribbons in the PDF margin next to bookmarked lines.
+function bmMarkers() {
+  viewer.querySelectorAll(".bmk").forEach((el) => el.remove());
+  if (mode !== "pdf") return;
+  for (const { i } of bmList()) {
+    const ln = lines[sentences[i]?.lineIdx?.[0]];
+    const layer = ln && pageEl(ln.page)?.querySelector(".pins");
+    if (!layer) continue;
+    const el = document.createElement("div");
+    el.className = "bmk";
+    el.style.left = ln.rect[0] + "%";
+    el.style.top = ln.rect[1] + "%";
+    layer.append(el);
+  }
+}
+
+// When a document opens, offer to continue where you stopped and point out its bookmarks.
+function bmPrompt() {
+  const li = bmResolve(bm.last), list = bmList(), parts = [];
+  if (li > 0 && li < sentences.length - 1)
+    parts.push(`You stopped at ${bmPlace(li)}. <button class="linkbtn" data-bm="last">Continue reading</button>`);
+  if (list.length === 1)
+    parts.push(`Bookmark at ${bmPlace(list[0].i)}. <button class="linkbtn" data-bm="first">Go to it</button>`);
+  else if (list.length > 1)
+    parts.push(`${list.length} bookmarks. <button class="linkbtn" data-bm="menu">Show them</button>`);
+  if (parts.length) nowEl.innerHTML = parts.map((p) => `<span class="bm-line">${p}</span>`).join(" · ");
+}
+nowEl.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bm]");
+  if (!b) return;
+  if (b.dataset.bm === "last") bmJump(bmResolve(bm.last), true);
+  else if (b.dataset.bm === "first") bmJump(bmList()[0]?.i ?? -1, false);
+  else { e.stopPropagation(); bmMenuOpen(true); }
+});
+
+// ----- bookmark menu -----
+function bmFillMenu() {
+  const list = bmList(), li = bmResolve(bm.last);
+  const here = list.some((b) => b.i === cur);
+  $("bm-setlabel").textContent = here ? "Remove the bookmark here" : "Bookmark this sentence";
+  $("bm-set").disabled = !sentences.length || !bmKey;
+  $("bm-last").hidden = li < 0 || li === cur;
+  $("bm-lastwhere").textContent = li >= 0 ? `(${bmPlace(li)})` : "";
+  $("bm-head").hidden = !list.length;
+  $("bm-list").replaceChildren(...list.map(({ m, i }) => {
+    const row = document.createElement("div");
+    row.className = "bm-item" + (i === cur ? " here" : "");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "bm-open";
+    open.setAttribute("role", "menuitem");
+    const where = document.createElement("b");
+    where.textContent = bmPlace(i);
+    const snip = document.createElement("span");
+    snip.textContent = sentText(i);
+    open.title = sentText(i);
+    open.append(where, snip);
+    open.onclick = () => { bmMenuOpen(false); bmJump(i, false); };
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "bm-x";
+    del.title = "Remove this bookmark";
+    del.setAttribute("aria-label", `Remove the bookmark at ${bmPlace(i)}`);
+    del.textContent = "×";
+    del.onclick = (e) => { e.stopPropagation(); bmRemove(m); };
+    row.append(open, del);
+    return row;
+  }));
+}
+function bmMenuOpen(on) {
+  bmMenu.hidden = !on;
+  bmBtn.setAttribute("aria-expanded", String(on));
+  if (!on) return;
+  bmFillMenu();
+  const r = bmBtn.getBoundingClientRect();
+  bmMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - bmMenu.offsetWidth - 8)) + "px";
+  bmMenu.style.top = Math.max(8, r.top - bmMenu.offsetHeight - 6) + "px";
+  $("bm-set").focus();
+}
+bmBtn.onclick = (e) => { e.stopPropagation(); bmMenuOpen(bmMenu.hidden); };
+$("bm-set").onclick = () => { bmToggle(); bmMenuOpen(false); };
+$("bm-last").onclick = () => { bmMenuOpen(false); bmJump(bmResolve(bm.last), false); };
+document.addEventListener("pointerdown", (e) => {
+  if (!bmMenu.hidden && !bmMenu.contains(e.target) && !bmBtn.contains(e.target) && !e.target.closest?.("[data-bm]")) bmMenuOpen(false);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !bmMenu.hidden) { bmMenuOpen(false); bmBtn.focus(); } });

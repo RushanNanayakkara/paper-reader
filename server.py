@@ -41,7 +41,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -270,6 +270,49 @@ async def annotations_put(key: str, request: Request):
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)  # never leaves a half-written file
+    return {"ok": True}
+
+
+# ---------- bookmarks ----------
+# Where you last stopped reading and the bookmark you set, per document (same SHA-256 keys as annotations;
+# Markdown and text documents are keyed by a hash of their text).
+def _bm_path(key: str) -> Path:
+    if not _KEY.fullmatch(key):
+        raise HTTPException(400, "bad document key")
+    return data_dir() / "bookmarks" / f"{key}.json"
+
+
+@app.get("/api/bookmarks/{key}")
+def bookmarks_get(key: str):
+    path = _bm_path(key)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    return data if isinstance(data, dict) else {}
+
+
+@app.put("/api/bookmarks/{key}")
+async def bookmarks_put(key: str, request: Request):
+    _local_only(request)
+    path = _bm_path(key)
+    body = await request.body()
+    if len(body) > 20_000:
+        raise HTTPException(413, "too large")
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise HTTPException(400, "bad JSON")
+    if not isinstance(data, dict):
+        raise HTTPException(400, "expected an object")
+    with _annot_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not data:
+            path.unlink(missing_ok=True)
+        else:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
     return {"ok": True}
 
 
