@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 (2026-12-03)
+
+- **Open with Paper Reader.** Right-click a PDF, Markdown or text file and choose **Open with → Paper Reader** on
+  Windows, macOS or Linux. If Paper Reader is already open, the file opens in its window instead of a second copy.
+  Paper Reader is only added to the list; it never becomes the default app for these files.
+  - Windows: registered by the installer.
+  - macOS: declared by the app, so Finder lists it once it's in Applications.
+  - Linux: the app adds a per-user desktop entry the first time it runs.
+
 ## 1.3.0 (2026-12-01)
 
 - **Bookmarks.** Paper Reader remembers where you stopped reading each document (PDF, Markdown or text). When you

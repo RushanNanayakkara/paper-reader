@@ -41,7 +41,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)

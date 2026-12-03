@@ -40,6 +40,14 @@ Install the new version over the old one; your voice and settings are kept. You 
 ## Use
 
 Open **Paper Reader**, then click **Open file** or **Paste text**, or drag a file onto the window.
+
+You can also right-click a PDF, Markdown or text file and choose **Open with → Paper Reader** (on macOS, **Open With**).
+If Paper Reader is already open, the file opens in its window. This only adds Paper Reader to the list; it doesn't
+change which app opens these files by default (you can choose that yourself in the same menu).
+- **Windows:** set up by the installer. With the portable zip, use **Open with → Choose another app** and browse to `PaperReader.exe`.
+- **macOS:** works once the app is in Applications.
+- **Linux:** run Paper Reader once and it adds itself to your applications menu and to Open With (it writes
+  `~/.local/share/applications/paper-reader.desktop`, and updates it if you move the folder).
 Closing the window quits the app.
 
 | Key | Action |

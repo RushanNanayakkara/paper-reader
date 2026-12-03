@@ -9,10 +9,15 @@ Starts the local server and shows Paper Reader in its own window. Closing the wi
 If Paper Reader is already running (for example started by an agent), this opens another
 window onto it instead of starting a second server.
 
+Usage:    PaperReader [FILE ...]   open these PDF / Markdown / text files ("Open with > Paper Reader")
 Options:  --browser      use a browser tab instead of an app window
           --server-only  run the server without any window (used by the build smoke test)
+
+Opening a file while Paper Reader is running shows it in the open window rather than starting a second copy.
+On macOS, Finder sends files as an "open documents" event instead of arguments; see mac_open_files().
 """
 import argparse
+import base64
 import json
 import os
 import shutil
@@ -98,6 +103,120 @@ def mcp_command() -> list[str]:
         exe = Path(sys.executable).with_name("paper-reader-mcp.exe" if sys.platform == "win32" else "paper-reader-mcp")
         return [str(exe)]
     return [sys.executable, str(SRC_DIR / "mcp_server.py")]
+
+
+# ---------------------------------------------------------------------------
+# Opening files ("Open with > Paper Reader"). The file is read here and handed to the page through the
+# same /api/docs route agents use, so the server itself never reads files from disk.
+# ---------------------------------------------------------------------------
+MD_EXT = {".md", ".markdown", ".mdown", ".mkd"}
+MAX_FILE_BYTES = 60 * 1024 * 1024  # server.MAX_DOC_BYTES
+
+
+def _post(url: str, path: str, body: dict) -> dict:
+    req = urllib.request.Request(url + path, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=120) as r:
+        return json.loads(r.read())
+
+
+def doc_payload(path: str) -> dict:
+    """Read a file into an /api/docs request. Raises ValueError with a message for the user."""
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"Paper Reader couldn't find this file:\n{p}")
+    if p.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError(f"{p.name} is too large for Paper Reader (the limit is {MAX_FILE_BYTES // 2**20} MB).")
+    data = p.read_bytes()
+    if data[:5] == b"%PDF-":
+        return {"name": p.name, "format": "pdf", "data_b64": base64.b64encode(data).decode("ascii")}
+    if p.suffix.lower() == ".pdf":
+        raise ValueError(f"{p.name} doesn't look like a PDF file.")
+    if b"\x00" in data[:8192]:
+        raise ValueError(f"Paper Reader can't read {p.name}. It opens PDF, Markdown (.md) and text files.")
+    return {"name": p.name, "format": "md" if p.suffix.lower() in MD_EXT else "text",
+            "text": data.decode("utf-8-sig", "replace")}
+
+
+def deliver_files(url: str, paths: list[str], wait: bool = True):
+    """Send files to the app's window, first waiting (if asked) for the window to connect."""
+    deadline = time.time() + 45
+    while wait and time.time() < deadline and not (probe(url) or {}).get("app_window_open"):
+        time.sleep(0.3)
+    for path in paths:
+        try:
+            r = _post(url, "api/docs", doc_payload(path))
+            log("opened file:", path, r.get("id"), "sent" if r.get("sent_to_open_page") else "NOT sent (no page)")
+        except ValueError as e:
+            alert(str(e))
+        except Exception:
+            log("couldn't open file:", path, traceback.format_exc())
+            alert(f"Paper Reader couldn't open this file:\n{path}\n\nDetails are in:\n{LOG_FILE}")
+
+
+def bring_window_forward():
+    """Windows: a copy started by "Open with" may bring the running app's window to the front."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, "Paper Reader")
+        if hwnd:
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+    except Exception:
+        log("bring_window_forward:", traceback.format_exc())
+
+
+def mac_open_files(url: str):
+    """macOS: Finder's "Open With" sends an open-documents event to the app (at launch, or while it's
+    running) rather than passing arguments. Teach pywebview's application delegate to accept it."""
+    try:
+        import objc
+        from webview.platforms import cocoa
+
+        def application_openFiles_(self, app, filenames):
+            threading.Thread(target=deliver_files, args=(url, [str(f) for f in filenames]), daemon=True).start()
+            try:
+                app.replyToOpenOrPrint_(0)  # NSApplicationDelegateReplySuccess
+            except Exception:
+                pass
+
+        objc.classAddMethods(cocoa.BrowserView.AppDelegate, [
+            objc.selector(application_openFiles_, selector=b"application:openFiles:", signature=b"v@:@@")])
+    except Exception:
+        log("couldn't set up Open With on macOS:", traceback.format_exc())
+
+
+def linux_desktop_entry():
+    """Linux: add Paper Reader to the applications menu and to "Open With" for PDFs, Markdown and text
+    (a per-user .desktop file; it never makes Paper Reader the default app). Updated if the app moves."""
+    if not FROZEN or not sys.platform.startswith("linux"):
+        return
+    try:
+        apps = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "applications"
+        icon = Path(getattr(sys, "_MEIPASS", SRC_DIR)) / "assets" / "icon.png"
+        exe = Path(sys.executable).resolve()
+        quoted = '"' + str(exe).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        entry = "\n".join([
+            "[Desktop Entry]", "Type=Application", "Name=Paper Reader",
+            "Comment=Read PDFs and notes aloud with a voice that runs on this computer",
+            f"Exec={quoted} %F", f"Icon={icon}", "Terminal=false", "Categories=Office;Viewer;Education;",
+            "MimeType=application/pdf;text/markdown;text/x-markdown;text/plain;", "StartupWMClass=PaperReader", ""])
+        target = apps / "paper-reader.desktop"
+        if target.exists() and target.read_text(encoding="utf-8") == entry:
+            return
+        apps.mkdir(parents=True, exist_ok=True)
+        target.write_text(entry, encoding="utf-8")
+        if shutil.which("update-desktop-database"):
+            subprocess.run(["update-desktop-database", str(apps)], timeout=20,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log("desktop entry written:", target)
+    except Exception:
+        log("couldn't write the desktop entry:", traceback.format_exc())
 
 
 # ---------------------------------------------------------------------------
@@ -205,9 +324,13 @@ def main():
     ap.add_argument("--browser", action="store_true", help="open in a browser tab instead of an app window")
     ap.add_argument("--server-only", action="store_true", help="run the server with no window")
     ap.add_argument("--self-test", action="store_true", help="check the bundled speech libraries load, then exit")
-    args = ap.parse_args()
+    ap.add_argument("files", nargs="*", help="PDF, Markdown or text files to open")
+    args, unknown = ap.parse_known_args()  # tolerate extras such as macOS's old -psn_... argument
+    if unknown:
+        log("ignoring arguments:", unknown)
     if args.self_test:
         return self_test()
+    files = [str(Path(f).expanduser().resolve()) for f in args.files if f and not f.startswith("-psn")]
 
     os.environ.setdefault("PAPER_READER_DATA", str(_data_dir()))
     import server  # noqa: E402  (imported here so the log redirect above is in place first)
@@ -220,6 +343,13 @@ def main():
         alert(f"Port {server.PORT} is being used by another program, so Paper Reader can't start.\n\n"
               "Close the other program and try again.")
         return 1
+    if found and files and found.get("app_window_open"):
+        # Already running with its window open: show the file there instead of opening a second window.
+        log("already running; sending", len(files), "file(s) to the open window")
+        deliver_files(url, files, wait=False)
+        bring_window_forward()
+        return 0
+    linux_desktop_entry()
 
     # Set before the server starts, so an early /api/quit can't arrive before there's a handler.
     quit_event = threading.Event()
@@ -255,8 +385,12 @@ def main():
         else:
             server.LAUNCH["mode"] = "window"
             ui_url = url + "?app=1"  # marks the page as the app's own window (see /api/events)
+            if files:
+                threading.Thread(target=deliver_files, args=(url, files), daemon=True).start()
             shown = False
             if not args.browser:
+                if sys.platform == "darwin":
+                    mac_open_files(url)
                 if sys.platform in ("win32", "darwin"):
                     shown = show_webview(ui_url, data, lambda fn: server.LAUNCH.__setitem__("on_quit", fn))
                     server.LAUNCH["on_quit"] = quit_event.set

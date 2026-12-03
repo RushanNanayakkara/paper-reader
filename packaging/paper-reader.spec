@@ -11,7 +11,8 @@ ICON = ROOT / "assets" / ("icon.ico" if sys.platform == "win32" else "icon.icns"
 VERSION = next(l.split('"')[1] for l in (ROOT / "server.py").read_text().splitlines() if l.startswith("VERSION = "))
 
 datas = [(str(ROOT / "static"), "static"),
-         (str(ROOT / "LICENSE"), "."), (str(ROOT / "THIRD_PARTY_NOTICES.md"), ".")]
+         (str(ROOT / "LICENSE"), "."), (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
+         (str(ROOT / "assets" / "icon.png"), "assets")]  # used for the Linux desktop entry
 binaries = []
 hiddenimports = collect_submodules("uvicorn") + ["server", "annotations"]
 # The speech stack loads data files and native libraries at runtime (espeak-ng, onnxruntime...).
@@ -39,5 +40,23 @@ coll = COLLECT(app_exe, app_a.binaries, app_a.datas, mcp_exe, mcp_a.binaries, mc
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="Paper Reader.app", icon=str(ICON) if ICON.exists() else None,
                  bundle_identifier="io.github.rushannanayakkara.paperreader", version=VERSION,
-                 info_plist={"CFBundleShortVersionString": VERSION, "NSHighResolutionCapable": True,
-                             "LSApplicationCategoryType": "public.app-category.productivity"})
+                 info_plist={
+                     "CFBundleShortVersionString": VERSION, "NSHighResolutionCapable": True,
+                     "LSApplicationCategoryType": "public.app-category.productivity",
+                     # "Open With > Paper Reader" for PDFs, Markdown and text. "Alternate" never makes it the default.
+                     "CFBundleDocumentTypes": [
+                         {"CFBundleTypeName": "PDF document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+                          "LSItemContentTypes": ["com.adobe.pdf"]},
+                         {"CFBundleTypeName": "Markdown document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+                          "LSItemContentTypes": ["net.daringfireball.markdown"]},
+                         {"CFBundleTypeName": "Text document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+                          "LSItemContentTypes": ["public.plain-text"]},
+                     ],
+                     # macOS doesn't always know .md files; declare the usual Markdown type in case it doesn't.
+                     "UTImportedTypeDeclarations": [
+                         {"UTTypeIdentifier": "net.daringfireball.markdown", "UTTypeDescription": "Markdown document",
+                          "UTTypeConformsTo": ["public.plain-text"],
+                          "UTTypeTagSpecification": {"public.filename-extension": ["md", "markdown", "mdown"],
+                                                     "public.mime-type": ["text/markdown"]}},
+                     ],
+                 })

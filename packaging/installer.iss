@@ -1,5 +1,5 @@
 ; Inno Setup script for the Windows installer.
-;   iscc /DAppVersion=1.3.0 packaging\installer.iss
+;   iscc /DAppVersion=1.4.0 packaging\installer.iss
 ; Installs per user (no admin rights needed) into %LOCALAPPDATA%\Programs\Paper Reader.
 ; The downloaded voice model lives in %LOCALAPPDATA%\PaperReader and is kept on uninstall
 ; unless the user ticks the option to remove it.
@@ -28,6 +28,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
+ChangesAssociations=yes
 
 InfoBeforeFile=..\THIRD_PARTY_NOTICES.md
 
@@ -40,6 +41,23 @@ Source: "..\dist\PaperReader\*"; DestDir: "{app}"; Flags: recursesubdirs ignorev
 [Icons]
 Name: "{group}\Paper Reader"; Filename: "{app}\PaperReader.exe"
 Name: "{autodesktop}\Paper Reader"; Filename: "{app}\PaperReader.exe"; Tasks: desktopicon
+
+; "Open with > Paper Reader" for PDFs, Markdown and text files. This only adds Paper Reader to the list;
+; it never changes which app opens these files by default. (HKA = the current user for a per-user install.)
+[Registry]
+Root: HKA; Subkey: "Software\Classes\PaperReader.Document"; ValueType: string; ValueData: "Document for Paper Reader"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\PaperReader.Document\DefaultIcon"; ValueType: string; ValueData: "{app}\PaperReader.exe,0"
+Root: HKA; Subkey: "Software\Classes\PaperReader.Document\shell\open\command"; ValueType: string; ValueData: """{app}\PaperReader.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Paper Reader"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\shell\open\command"; ValueType: string; ValueData: """{app}\PaperReader.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".txt"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\PaperReader.exe"; Description: "Start Paper Reader"; Flags: nowait postinstall skipifsilent
