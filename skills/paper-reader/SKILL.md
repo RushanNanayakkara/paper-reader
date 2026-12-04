@@ -1,0 +1,64 @@
+---
+name: paper-reader
+description: Read research papers, drafts, notes and agent-written text aloud in Paper Reader, a local text-to-speech app with line highlighting. Use when the user wants to listen to a PDF, Markdown or text file, hear a specific section ("read me section 4.3"), have a summary or explanation read aloud, or pause, resume or skip while listening.
+---
+
+# Paper Reader
+
+Paper Reader is a desktop app on the user's own computer. It shows a document, reads it aloud with a
+natural voice that runs locally, and highlights the line being spoken. Its MCP server (`paper-reader`)
+gives you three tools. Nothing leaves the user's machine.
+
+## When to use it
+
+- The user wants to **listen** to a file: "read this paper to me", "I want to listen to chapter 2",
+  "open the draft in Paper Reader".
+- The user wants to hear **part** of a file: a section, heading or passage.
+- The user wants something **you wrote** read aloud: a summary, an explanation, a rewritten paragraph.
+- The user wants to **control playback** of what's already open: pause, resume, next or previous sentence, stop.
+
+Don't use it just to read a file for yourself. Use your normal file tools for that.
+
+## Tools
+
+| Tool | Use it for | Key arguments |
+|---|---|---|
+| `open_document` | A PDF, `.md` or text file on disk | `path` (absolute), optional `start_at`, `autoplay`, `format` |
+| `read_text` | Text you provide | `text`, optional `title`, `format` (`markdown` default or `text`), `start_at`, `autoplay` |
+| `control_playback` | The open document | `action`: `play`, `pause`, `next`, `previous`, `stop` |
+
+## How to use it well
+
+1. **Use absolute paths.** Resolve the user's file to a full path before calling `open_document`.
+   If they name a file loosely ("the methods chapter"), find it first and confirm if there's more than one match.
+2. **Jump to the right place with `start_at`.** It starts at the first sentence containing that text,
+   ignoring case. Use a distinctive heading or phrase, such as `"4.3 Threat model"` rather than `"4.3"`.
+   If you're not sure of the exact wording, read the file first and copy the heading as it appears.
+3. **Autoplay only when asked to listen now.** Set `autoplay: true` when the user says "read", "play" or
+   "listen". When they say "open" or "show", leave it off so they can start it themselves.
+   If the browser blocks sound before the user has clicked in the window, the play button pulses. Tell
+   them to press it once.
+4. **For text you write, use `read_text` with Markdown.** Headings, paragraphs, lists, quotes and tables
+   are read; code blocks, `$$ … $$` math and images are shown but skipped. Write for the ear: spell out
+   symbols you want spoken, avoid long tables, and give it a short `title`.
+5. **Don't send whole papers through `read_text`.** If the content is already a file, open the file:
+   PDFs keep their layout and the user's highlights, notes and bookmarks.
+6. **Keep control calls simple.** "Pause" → `control_playback` with `pause`. "Go back" → `previous`.
+   "Start over" → `stop`, then `play`.
+
+## Limits
+
+- Scanned PDFs (page images with no text layer) can't be read. Tell the user if the document comes up empty.
+- Only English voices are available.
+- Paper Reader must be installed. If the tools are missing or a call fails because the app can't be
+  reached, tell the user Paper Reader needs to be installed and its MCP server added, and stop.
+  Don't try to install it yourself.
+
+## Examples
+
+- "Read me section 4.3 of thesis/ch4.md" → `open_document` with the absolute path,
+  `start_at: "4.3"` plus the heading text, `autoplay: true`.
+- "Summarise this paper and read the summary to me" → write the summary, then `read_text` with
+  `title: "Summary: <paper title>"`, `autoplay: true`.
+- "Open the related-work PDF, I'll listen later" → `open_document`, no autoplay.
+- "Pause" → `control_playback` with `action: "pause"`.
