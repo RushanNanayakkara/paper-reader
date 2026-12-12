@@ -176,11 +176,12 @@
   .sw.on { box-shadow: 0 0 0 2px var(--ink); }
   #selbar { display: flex; gap: 10px; align-items: center; }
   #selbar[hidden] { display: none; }
-  #annpop { width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; }
+  #annpop { width: min(380px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; }
   #annpop[hidden] { display: none; }
   #annpop .top, #annpop .foot { display: flex; align-items: center; gap: 8px; }
   #annpop .top .hint { flex: 1; text-align: right; }
   #annpop .foot { justify-content: flex-end; }
+  #annpop .foot button { white-space: nowrap; }
   #annpop .foot .spacer { flex: 1; }
   #annpop textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; color: var(--ink); background: var(--bg);
     border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
@@ -308,6 +309,7 @@
 <div id="selbar" class="floating" role="toolbar" aria-label="Highlight" hidden>
   <div class="swatches" id="selbar-colors"></div>
   <button type="button" id="selbar-comment">Comment</button>
+  <button type="button" id="selbar-copy" title="Copy the selected text (Ctrl+C)">Copy</button>
 </div>
 
 <div id="annpop" class="floating" role="dialog" aria-label="Edit highlight or note" hidden>
@@ -315,6 +317,7 @@
   <textarea id="annpop-text" placeholder="Add a comment…" spellcheck="true"></textarea>
   <div class="foot">
     <button type="button" id="annpop-delete">Delete</button>
+    <button type="button" id="annpop-copy" title="Copy the highlighted text">Copy</button>
     <span class="spacer"></span>
     <button type="button" id="annpop-read">▶ Read from here</button>
     <button type="button" class="primary" id="annpop-done">Done</button>
@@ -411,6 +414,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=27"></script>
+<script type="module" src="/static/app.js?v=29"></script>
 </body>
 </html>

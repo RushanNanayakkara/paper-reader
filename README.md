@@ -58,13 +58,14 @@ Closing the window quits the app.
 | `W` | Fit to window width |
 | `Ctrl` + mouse wheel | Zoom |
 | `Ctrl` + `Enter` | Read pasted text |
+| `Ctrl` + `C` (`Cmd` + `C` on macOS) | Copy the selected text, including text selected in a PDF |
 | `Ctrl` + `S` | Save an annotated copy of the PDF |
 | `B` / `Shift` + `B` | Bookmark the current sentence (or remove its bookmark) / go to the next bookmark |
 
 Your voice, speed, zoom, citation and bracket settings are remembered between sessions.
 
-**Highlights and notes (PDF):** drag across text to highlight it and pick a colour, or click **Comment** to add a
-note to it. Right-click anywhere on a page to pin a note there. Click a highlight or note to change its colour, edit
+**Highlights and notes (PDF):** drag across text to highlight it and pick a colour, click **Comment** to add a
+note to it, or click **Copy** (or press Ctrl+C) to copy the text. Right-click anywhere on a page to pin a note there. Click a highlight or note to change its colour, edit
 or delete it, or read aloud from that point. **Notes** in the top bar opens a list of everything you've marked.
 Notes save automatically and come back whenever you open the same PDF (matched by its contents, so renaming or moving
 the file doesn't matter). **Save annotated copy** (Ctrl+S) writes them into a copy of the PDF as standard annotations

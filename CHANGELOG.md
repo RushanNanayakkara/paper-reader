@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 (2026-12-12)
+
+- **Copy text from PDFs.** Drag across text in a PDF and press **Ctrl+C** (**Cmd+C** on macOS) or click the new
+  **Copy** button next to the highlight colours. Opening a highlight also offers **Copy** for its text. Copying in
+  Markdown and plain text works as before.
+
 ## 1.4.0 (2026-12-03)
 
 - **Open with Paper Reader.** Right-click a PDF, Markdown or text file and choose **Open with → Paper Reader** on

@@ -1205,6 +1205,33 @@ function swatches(container, onPick) {
   }
 }
 swatches($("selbar-colors"), (c) => { const parts = pendingParts; hideSelBar(); if (parts) addHighlight(parts, c); });
+// PDF selections are drawn by Paper Reader, not the browser, so copying is done here.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const prev = document.activeElement, ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;left:-9999px;top:0";
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    prev?.focus?.({ preventScroll: true });
+    return ok;
+  }
+}
+async function copyWithFeedback(text, btn) {
+  if (!text) return;
+  const ok = await copyText(text);
+  if (!btn) return;
+  const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
+  btn.textContent = ok ? "Copied" : "Couldn't copy";
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => (btn.textContent = label), 1200);
+}
+$("selbar-copy").onclick = () => pendingParts && copyWithFeedback(partsText(pendingParts), $("selbar-copy"));
+$("annpop-copy").onclick = () => { const a = findAnnot(popId); if (a?.text) copyWithFeedback(a.text, $("annpop-copy")); };
 $("selbar-comment").onclick = () => {
   const parts = pendingParts;
   hideSelBar();
@@ -1229,6 +1256,7 @@ function openPopover(id, focus = true) {
   $("annpop-kind").textContent = a.type === "note" ? `Note · page ${a.page}` : `Highlight · page ${a.page}`;
   $("annpop-text").value = a.comment || "";
   $("annpop-read").hidden = a.type !== "highlight";
+  $("annpop-copy").hidden = a.type !== "highlight" || !a.text;
   markSwatch(a.color);
   const els = [...viewer.querySelectorAll(`[data-id="${id}"]`)];
   const rs = els.map((el) => el.getBoundingClientRect());
@@ -1301,6 +1329,13 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { hideSelBar(); hideCtx(); if (popId != null) closePopover(); }
   if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S") && mode === "pdf") { e.preventDefault(); exportAnnotated(); }
+  // Ctrl/Cmd+C on a PDF selection. Text fields and normal page selections keep the system's own copy.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "c" || e.key === "C") && mode === "pdf"
+      && !e.target.matches?.("input, textarea, select") && getSelection().isCollapsed) {
+    const a = popId != null ? findAnnot(popId) : null;
+    const text = pendingParts ? partsText(pendingParts) : a?.type === "highlight" ? a.text : "";
+    if (text) { e.preventDefault(); copyWithFeedback(text, pendingParts ? $("selbar-copy") : $("annpop-copy")); }
+  }
 });
 
 // ----- notes panel -----
