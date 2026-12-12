@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 (2026-12-12)
+
+- **Page numbers aren't read aloud.** In PDFs, a page number in the top or bottom margin (`3`, `iv`, `Page 3`,
+  `3 of 9`, `- 3 -`) is skipped, so a sentence that runs onto the next page is no longer interrupted by the number.
+  Highlights, notes and bookmarks are unaffected.
+
 ## 1.5.0 (2026-12-12)
 
 - **Copy text from PDFs.** Drag across text in a PDF and press **Ctrl+C** (**Cmd+C** on macOS) or click the new

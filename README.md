@@ -8,7 +8,7 @@ highlights the line being read, so you can follow along.
 - **Follow along.** The current sentence is shaded, and the line being spoken is highlighted.
 - **Click any line** to start reading from there.
 - **Made for papers.** It can skip citations like `[12]` and `(Smith et al., 2020)`,
-  or everything in brackets (asides, equation numbers, abbreviations), rejoins words hyphenated across line breaks, and ignores the arXiv side stamp.
+  or everything in brackets (asides, equation numbers, abbreviations), rejoins words hyphenated across line breaks, and ignores page numbers and the arXiv side stamp.
 - **28 English voices** (US and UK) with adjustable speed, from [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M).
 - **Zoom** for big screens, with sharp re-rendering and reading that follows across columns.
 - **Agent-ready.** It includes an [MCP](https://modelcontextprotocol.io) server, so AI agents

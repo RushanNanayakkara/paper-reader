@@ -157,7 +157,7 @@ async function openPdf(file) {
     viewer.append(wrap);
     renderObserver.observe(wrap);
 
-    for (const ln of extractLines(await page.getTextContent(), vp)) {
+    for (const ln of dropPageNumbers(extractLines(await page.getTextContent(), vp))) {
       ln.page = p;
       const el = document.createElement("div");
       el.className = "ln";
@@ -325,6 +325,24 @@ function extractLines(content, vp) {
   }
   flush();
   return out;
+}
+
+// Page numbers ("3", "iv", "Page 3", "3 of 9", "- 3 -") aren't read: a page's topmost or bottommost line is
+// dropped when it sits in the outer margin and holds nothing but the number.
+const PAGE_NO = /^(?:page\s+)?(?:\d{1,4}|[ivxlcdm]{1,8})(?:\s*(?:of|\/)\s*\d{1,4})?$/i;
+const EDGE = 12; // % of the page height counted as the top or bottom margin
+function dropPageNumbers(pls) {
+  if (pls.length < 2) return pls;
+  const isNo = (ln) => PAGE_NO.test(ln.text.replace(/^[\s\-–—|•·]+|[\s\-–—|•·]+$/g, ""));
+  let top = pls[0], bottom = pls[0];
+  for (const ln of pls) {
+    if (ln.rect[1] < top.rect[1]) top = ln;
+    if (ln.rect[1] + ln.rect[3] > bottom.rect[1] + bottom.rect[3]) bottom = ln;
+  }
+  const drop = new Set();
+  if (top.rect[1] < EDGE && isNo(top)) drop.add(top);
+  if (bottom.rect[1] + bottom.rect[3] > 100 - EDGE && isNo(bottom)) drop.add(bottom);
+  return drop.size ? pls.filter((ln) => !drop.has(ln)) : pls;
 }
 
 // ---------- sentences ----------
