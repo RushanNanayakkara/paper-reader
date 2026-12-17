@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0 (2026-12-17)
+
+- **Tables in PDFs are read cell by cell.** A short pause separates the cells of a row, and each row is its own
+  sentence, so a row is no longer read as one run-on sentence. This also covers cells that wrap over several lines,
+  tables of contents and lists of abbreviations. Ordinary text reads as before.
+
 ## 1.7.0 (2026-12-17)
 
 - **Topics panel.** A **Topics** button (or **T**) opens a panel on the left with the document's sections. Click one

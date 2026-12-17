@@ -293,6 +293,7 @@ function charWidth(ch) {
   if (w === undefined) charW.set(ch, (w = measureCtx.measureText(ch).width || 50));
   return w;
 }
+const COL_GAP = 1.5;
 function extractLines(content, vp) {
   const out = [];
   let ln = null;
@@ -316,7 +317,9 @@ function extractLines(content, vp) {
     if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0) { if (it.hasEOL) flush(); continue; } // skip rotated text (e.g. arXiv side stamp)
     const h = Math.hypot(c, d) || it.height || 10;
     if (it.str.trim()) {
-      const newLine = !ln || Math.abs(y - ln.y) > h * 0.5 || x < ln.x1 - h * 2 || x > ln.x1 + h * 4;
+      // A gap wider than ~1.5 letter-heights on the same line is a table column, not a word space:
+      // each cell becomes its own line, so reading can pause between cells (buildSentences).
+      const newLine = !ln || Math.abs(y - ln.y) > h * 0.5 || x < ln.x1 - h * 2 || x > ln.x1 + h * COL_GAP;
       if (newLine) { flush(); ln = { text: "", x0: x, x1: x, y, h, cx: [], cw: [] }; }
       const gap = x - ln.x1;
       if (ln.text && gap > h * 0.12 && !/\s$/.test(ln.text) && !/^\s/.test(it.str)) put(" ", ln.x1, gap);
@@ -359,15 +362,28 @@ const MAXLEN = 320;
 function buildSentences() {
   stream = "";
   const cuts = new Set([0]);
+  let inRow = false; // a table-cell boundary was seen since the last cut
   lines.forEach((ln, i) => {
     const prev = lines[i - 1];
     if (prev) {
       const samePage = prev.page === ln.page;
       const gap = samePage ? prev.y - ln.y : 0; // PDF y grows upwards
+      const h = Math.max(prev.h, ln.h);
       const fontJump = Math.abs(ln.h - prev.h) / prev.h > 0.2;           // heading <-> body text
-      const paraBreak = samePage && gap > Math.max(prev.h, ln.h) * 1.9;  // blank space between blocks
-      if (paraBreak || fontJump || ln.hStart || prev.hEnd) cuts.add(stream.length + 1);
-      if (/[A-Za-z]-$/.test(stream) && /^[a-z]/.test(ln.text)) stream = stream.slice(0, -1); // re-join hyphenated words
+      const paraBreak = samePage && gap > h * 1.9;                       // blank space between blocks
+      // Table cells: the next cell either sits on the same baseline past a column gap, or (when the cell
+      // before wrapped) starts back up at the row's top, to the right. A big jump up is a new text
+      // column in a two-column layout, which a sentence may run across, so that isn't a cell.
+      const nextCell = samePage && ln.x0 > prev.x0 + h && (
+        (Math.abs(gap) <= h * 0.5 && ln.x0 > prev.x1 + h * COL_GAP - 1) ||
+        (gap < -h * 0.8 && gap > -h * 15));
+      // Leaving the last cell of a row: the next line starts further left.
+      const rowEnd = inRow && samePage && ln.x0 < prev.x0 - h;
+      if (paraBreak || fontJump || ln.hStart || prev.hEnd || rowEnd) { cuts.add(stream.length + 1); inRow = false; }
+      if (nextCell && !cuts.has(stream.length + 1)) {
+        stream += /[,.;:!?]$/.test(stream) ? " " : ", "; // a short pause between cells
+        inRow = true;
+      } else if (/[A-Za-z]-$/.test(stream) && /^[a-z]/.test(ln.text)) stream = stream.slice(0, -1); // re-join hyphenated words
       else stream += " ";
     }
     ln.start = stream.length;
