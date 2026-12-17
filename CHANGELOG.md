@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0 (2026-12-17)
+
+- **Topics panel.** A **Topics** button (or **T**) opens a panel on the left with the document's sections. Click one
+  to jump there and read from that heading. PDFs use their own table of contents, or detected headings when they
+  have none; Markdown uses its headings. The current section is highlighted as you read or scroll, sections fold and
+  unfold, and documents with more than 30 topics get a search box. The arrow keys, Enter and Esc work in the panel.
+- Headings from a PDF's table of contents are now read on their own, not run into the text below them, and a section
+  number such as "1." is read with its title.
+
 ## 1.6.0 (2026-12-12)
 
 - **Page numbers aren't read aloud.** In PDFs, a page number in the top or bottom margin (`3`, `iv`, `Page 3`,

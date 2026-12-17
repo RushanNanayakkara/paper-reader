@@ -61,6 +61,7 @@ Closing the window quits the app.
 | `Ctrl` + `C` (`Cmd` + `C` on macOS) | Copy the selected text, including text selected in a PDF |
 | `Ctrl` + `S` | Save an annotated copy of the PDF |
 | `B` / `Shift` + `B` | Bookmark the current sentence (or remove its bookmark) / go to the next bookmark |
+| `T` | Show or hide the Topics panel |
 
 Your voice, speed, zoom, citation and bracket settings are remembered between sessions.
 
@@ -77,6 +78,11 @@ When you open it again, the bar at the bottom offers **Continue reading** from t
 like. The bookmark button next to ⏭ lists them all: click one to jump there, or × to remove it. `Shift` + `B` steps
 through them in order, and in PDFs a small ribbon in the margin shows where each one is. This works for PDFs, Markdown
 and text, and like notes it's matched by the document's contents, not its file name.
+
+**Topics:** the **Topics** button (or `T`) opens a panel on the left listing the document's sections. Click one to
+jump there; reading carries on from that heading. PDFs use their own table of contents when they have one (most
+papers and theses made with LaTeX or Word do); otherwise Paper Reader detects the headings, and says so. Markdown
+files use their headings. The section being read, or scrolled to, is highlighted, and long lists get a search box.
 
 **What's read:** headings, paragraphs, list items, quotes and table cells.
 Code blocks, `$$ … $$` math blocks and images are shown but skipped.

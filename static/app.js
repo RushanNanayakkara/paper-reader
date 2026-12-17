@@ -18,6 +18,7 @@ let pageVps = [], pageLines = [];                 // per page: scale-1 viewport,
 let pdfBytes = null, pdfName = "", docKey = null; // original bytes, file name, SHA-256 (annotation key)
 let annots = [];                                  // highlights and notes of the open PDF
 let mdArticle = null, mdLine = null, mdNodes = [], mdNodeStart = new Map();
+let topics = [], topicSrc = "";                   // sections for the Topics panel, and where they came from
 
 // ---------- settings (remembered per browser, best effort) ----------
 const store = {
@@ -54,7 +55,9 @@ async function openDoc(name, load) {
   renderObserver?.disconnect();
   renderObserver = null;
   pdfDoc = null; lines = []; mdArticle = mdLine = null; mdNodes = []; mdNodeStart = new Map();
+  resetTopics();
   await load();
+  topicsReady();
   if (mode === "pdf") await loadAnnots();
   $("notesbtn").hidden = mode !== "pdf";
   if (mode !== "pdf") showNotesPanel(false);
@@ -124,6 +127,7 @@ function openText(text, format) {
   mdLine = mdArticle.querySelector(".mdline");
   mdArticle.addEventListener("click", onMarkdownClick);
   buildMarkdownSentences();
+  buildMdTopics();
 }
 
 async function openPdf(file) {
@@ -174,7 +178,9 @@ async function openPdf(file) {
     }
     pageLines[p] = [firstLine, lines.length];
   }
+  await buildPdfTopics(); // marks heading lines, so buildSentences can start new sentences there
   buildSentences();
+  pdfTopicSentences();
 }
 
 const MAX_CANVAS_PIXELS = 16e6; // keeps memory sane at high zoom
@@ -208,7 +214,8 @@ let zoom = store.get("zoom", "1");
 zoom = zoom === "fit" ? "fit" : +zoom || 1;
 
 function pageWidthPx() {
-  const panel = document.body.classList.contains("notes-open") && window.innerWidth > 760 ? 340 : 0;
+  const open = (c) => document.body.classList.contains(c) && window.innerWidth > 760 ? 340 : 0;
+  const panel = open("notes-open") + open("topics-open");
   return zoom === "fit" ? window.innerWidth - 32 - panel : BASE_W * zoom;
 }
 function currentFactor() { return pageWidthPx() / BASE_W; }
@@ -359,7 +366,7 @@ function buildSentences() {
       const gap = samePage ? prev.y - ln.y : 0; // PDF y grows upwards
       const fontJump = Math.abs(ln.h - prev.h) / prev.h > 0.2;           // heading <-> body text
       const paraBreak = samePage && gap > Math.max(prev.h, ln.h) * 1.9;  // blank space between blocks
-      if (paraBreak || fontJump) cuts.add(stream.length + 1);
+      if (paraBreak || fontJump || ln.hStart || prev.hEnd) cuts.add(stream.length + 1);
       if (/[A-Za-z]-$/.test(stream) && /^[a-z]/.test(ln.text)) stream = stream.slice(0, -1); // re-join hyphenated words
       else stream += " ";
     }
@@ -438,11 +445,15 @@ function onMarkdownClick(e) {
 
 function splitSentences(cuts) {
   const re = /([.!?…])(["'’”)\]]*)\s+/g;
-  let m;
+  const given = [...cuts].sort((a, b) => a - b);
+  let m, gi = 0, last = 0;
   while ((m = re.exec(stream))) {
+    while (gi < given.length && given[gi] <= m.index) last = Math.max(last, given[gi++]);
     if (m[1] === "." && ABBR.test(stream.slice(Math.max(0, m.index - 7), m.index + 1))) continue;
     if (/[a-z]/.test(stream[re.lastIndex] || "")) continue;
+    if (m[1] === "." && /^\s*(?:\d{1,3}(?:\.\d{1,3})*|[IVX]{1,5})$/.test(stream.slice(last, m.index))) continue; // "1. The problem": a number, not a sentence
     cuts.add(re.lastIndex);
+    last = re.lastIndex;
   }
   cuts.add(stream.length);
   const sorted = [...cuts].sort((a, b) => a - b);
@@ -643,6 +654,7 @@ function highlight(i, frac) {
     clearHighlight();
     litIdx = i;
     nowEl.textContent = stream.slice(s.start, s.end);
+    topicsFollow(i);
     if (mode === "pdf") for (const j of s.lineIdx) lines[j].el.classList.add("sent");
     else {
       mdSentRange = mdRange(s.start, s.end);
@@ -718,13 +730,14 @@ skipCit.onchange = settingsChanged;
 skipBr.onchange = settingsChanged;
 
 document.addEventListener("keydown", (e) => {
-  if (e.target.matches?.("input, select, textarea") || !mode || document.querySelector("dialog[open]") || !$("setup").hidden) return;
+  if (e.target.matches?.("input, select, textarea") || e.target.closest?.("#topics") || !mode || document.querySelector("dialog[open]") || !$("setup").hidden) return;
   // Zoom: + / - / 0 / W, and Ctrl +/- / Ctrl 0 zoom the paper rather than the whole app.
   const k = e.key;
   if (k === "+" || k === "=") { e.preventDefault(); return stepZoom(1); }
   if (k === "-" || k === "_") { e.preventDefault(); return stepZoom(-1); }
   if (k === "0") { e.preventDefault(); return setZoom(1); }
   if ((k === "w" || k === "W") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return setZoom(zoom === "fit" ? 1 : "fit"); }
+  if (e.code === "KeyT" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); return showTopicsPanel($("topics").hidden); }
   if (!sentences.length) return;
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight") { e.preventDefault(); playFrom(cur + 1); }
@@ -1358,6 +1371,7 @@ document.addEventListener("keydown", (e) => {
 
 // ----- notes panel -----
 function showNotesPanel(on) {
+  if (on && window.innerWidth <= 760 && !$("topics").hidden) showTopicsPanel(false); // one panel at a time on narrow windows
   $("notes").hidden = !on;
   document.body.classList.toggle("notes-open", on);
   $("notesbtn").classList.toggle("on", on);
@@ -1728,3 +1742,333 @@ document.addEventListener("pointerdown", (e) => {
   if (!bmMenu.hidden && !bmMenu.contains(e.target) && !bmBtn.contains(e.target) && !e.target.closest?.("[data-bm]")) bmMenuOpen(false);
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !bmMenu.hidden) { bmMenuOpen(false); bmBtn.focus(); } });
+
+// ---------- topics panel: the document's sections, on the left ----------
+// PDFs: the PDF's own table of contents (outline) when it has one, otherwise headings detected from the
+// text. Markdown: its headings. Each topic knows the sentence it starts at, so clicking one reads from there.
+const normT = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+const NUM_PREFIX = /^(?:(?:chapter|part|section|appendix)\s+)?(?:\d+(?:\s\d+){0,3}|[ivxlc]+|[a-z])\s+(?=\S)/;
+const stripNum = (s) => s.replace(NUM_PREFIX, "");
+let topicOpen = new Set(), topicCur = -1, topicFilter = "", topicOrder = [], topicJumpAt = 0;
+
+function titleMatches(lineText, title) {
+  const l = normT(lineText), t = normT(title);
+  if (!l || !t) return false;
+  for (const [a, b] of [[l, t], [stripNum(l), stripNum(t)], [stripNum(l), t], [l, stripNum(t)]])
+    if (a && b && (a.startsWith(b.slice(0, 30)) || (a.length >= 4 && b.startsWith(a)))) return true;
+  return false;
+}
+
+// The line an outline entry points to: on its page, below (and right of) the destination point,
+// preferring a line whose text matches the entry's title.
+function lineForTopic(page, left, top, title) {
+  const [a, b] = pageLines[page] || [0, 0];
+  if (a >= b) return { li: -1 };
+  const all = [];
+  for (let i = a; i < b; i++) all.push(i);
+  const below = top == null ? all : all.filter((i) => lines[i].y <= top + lines[i].h * 0.5 && (left == null || lines[i].x1 > left));
+  const topmost = (arr) => arr.reduce((m, i) => (m < 0 || lines[i].y > lines[m].y ? i : m), -1);
+  const near = below.filter((i) => titleMatches(lines[i].text, title));
+  if (near.length) return { li: topmost(near), matched: true };
+  const anywhere = all.filter((i) => titleMatches(lines[i].text, title));
+  if (anywhere.length) return { li: top == null ? topmost(anywhere) : anywhere.reduce((m, i) => (Math.abs(lines[i].y - top) < Math.abs(lines[m].y - top) ? i : m)), matched: true };
+  return { li: topmost(below.length ? below : all), matched: false };
+}
+
+async function resolveDest(dest, title) {
+  try {
+    if (typeof dest === "string") dest = await pdfDoc.getDestination(dest);
+    if (!Array.isArray(dest) || !dest.length) return null;
+    const ref = dest[0];
+    const page = (typeof ref === "number" ? ref : await pdfDoc.getPageIndex(ref)) + 1;
+    if (!pageLines[page]) return null;
+    const kind = dest[1]?.name;
+    const left = kind === "XYZ" && typeof dest[2] === "number" ? dest[2] : null;
+    const top = kind === "XYZ" ? dest[3] : kind === "FitH" || kind === "FitBH" ? dest[2] : null;
+    const { li, matched } = lineForTopic(page, left, typeof top === "number" ? top : null, title);
+    return li < 0 ? null : { page, li, matched };
+  } catch { return null; }
+}
+
+// A heading line starts a new sentence, and so does the text after it, so a heading is never read
+// together with the paragraph below it. Titles that wrap onto the next line(s) are followed.
+function markHeading(li, title) {
+  const t = stripNum(normT(title));
+  let j = li, acc = stripNum(normT(lines[li].text));
+  lines[li].hStart = true;
+  while (j + 1 < lines.length && j - li < 3 && lines[j + 1].page === lines[li].page && acc.length < t.length) {
+    const next = acc + " " + normT(lines[j + 1].text);
+    if (!t.startsWith(next.slice(0, t.length))) break;
+    acc = next; j++;
+  }
+  if (acc.length <= t.length + 3) lines[j].hEnd = true; // a run-in heading shares its line with body text: no cut after it
+}
+
+async function pdfOutlineTopics() {
+  let outline = null;
+  try { outline = await pdfDoc.getOutline(); } catch {}
+  if (!outline?.length) return [];
+  const out = [];
+  const walk = async (items, level) => {
+    for (const it of items) {
+      if (out.length >= 3000) return;
+      const title = (it.title || "").replace(/[\u0000-\u001f\u007f�]/g, " ").replace(/\s+/g, " ").trim();
+      const at = title ? await resolveDest(it.dest, title) : null;
+      if (at) out.push({ title, level, page: at.page, li: at.li, matched: at.matched });
+      if (it.items?.length) await walk(it.items, at ? level + 1 : level);
+    }
+  };
+  await walk(outline, 1);
+  return out;
+}
+
+// No outline: find heading-like lines (larger type, numbered titles with space above, usual section names).
+const SECTION_NAMES = /^(abstract|introduction|background|related work|methods?|methodology|results?|discussion|evaluation|conclusions?|future work|references|bibliography|acknowledge?ments?|appendix(?: [a-z0-9]+)?)$/;
+function detectedTopics() {
+  if (lines.length < 4) return [];
+  const sizes = new Map(); // body text = the line height carrying the most characters
+  for (const ln of lines) { const k = Math.round(ln.h * 2) / 2; sizes.set(k, (sizes.get(k) || 0) + ln.text.length); }
+  const body = [...sizes].sort((x, y) => y[1] - x[1])[0][0];
+  const cands = [];
+  lines.forEach((ln, i) => {
+    const txt = ln.text.trim(), words = txt.split(/\s+/).length;
+    if (txt.length < 2 || txt.length > 120 || !/[A-Za-z]{2}/.test(txt) || /[,;]$/.test(txt)) return;
+    const prev = lines[i - 1];
+    const spaced = !prev || prev.page !== ln.page || prev.y - ln.y > Math.max(prev.h, ln.h) * 1.6;
+    const big = ln.h >= body * 1.15 && words <= 16;
+    const num = txt.match(/^(?:(\d{1,2}(?:\.\d{1,2}){0,3})\.?|[IVX]{1,5}\.|(?:Chapter|Part|Appendix|Section)\s+[\dA-Z]+[.:]?)\s+[A-Z]/);
+    const numbered = num && spaced && words <= 12 && !/[.:]$/.test(txt);
+    const named = SECTION_NAMES.test(stripNum(normT(txt))) && (spaced || big);
+    if (big || numbered || named) cands.push({ i, txt, h: ln.h, big, depth: num?.[1] ? num[1].split(".").length : num ? 1 : 0 });
+  });
+  if (!cands.length || cands.length > lines.length / 4) return []; // too many to be headings: don't guess
+  // Join a heading that wraps onto the next line; drop running heads repeated on many pages.
+  const merged = [];
+  for (const c of cands) {
+    const last = merged[merged.length - 1];
+    if (last && last.big && c.big && c.i === last.end + 1 && lines[c.i].page === lines[last.i].page && Math.abs(c.h - last.h) < 0.5 && !c.depth)
+      { last.txt += " " + c.txt; last.end = c.i; continue; }
+    merged.push({ ...c, end: c.i });
+  }
+  const pagesOf = new Map();
+  for (const c of merged) { const k = normT(c.txt).replace(/\d+/g, "#"); if (!pagesOf.has(k)) pagesOf.set(k, new Set()); pagesOf.get(k).add(lines[c.i].page); }
+  const kept = merged.filter((c) => pagesOf.get(normT(c.txt).replace(/\d+/g, "#")).size < 3);
+  // Numbered headings give their own level (2.1 -> 2); an unnumbered one takes the level of numbered
+  // headings in the same type size, or else ranks by size.
+  const size = (c) => Math.round(c.h * 2) / 2;
+  const levelOfSize = new Map();
+  for (const c of kept) if (c.depth) levelOfSize.set(size(c), Math.min(levelOfSize.get(size(c)) ?? 9, c.depth));
+  const bigSizes = [...new Set(kept.filter((c) => c.big).map(size))].sort((x, y) => y - x);
+  return kept.map((c) => ({
+    title: c.txt, page: lines[c.i].page, li: c.i,
+    level: c.depth || levelOfSize.get(size(c)) || (c.big ? Math.min(bigSizes.indexOf(size(c)) + 1, 3) : 1),
+  }));
+}
+
+async function buildPdfTopics() {
+  let list = await pdfOutlineTopics();
+  topicSrc = list.length ? "outline" : "";
+  if (list.length) { for (const t of list) if (t.matched) markHeading(t.li, t.title); }
+  else { list = detectedTopics(); topicSrc = list.length ? "detected" : ""; }
+  topics = list;
+}
+function pdfTopicSentences() { for (const t of topics) t.sent = sentenceOfLine(t.li); }
+
+function buildMdTopics() {
+  topics = [...mdArticle.querySelectorAll("h1, h2, h3, h4")].map((h) => {
+    const title = h.textContent.replace(/\s+/g, " ").trim();
+    if (!title) return null;
+    const tw = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    let pos = -1;
+    for (let n; (n = tw.nextNode()); ) if (mdNodeStart.has(n)) { pos = mdNodeStart.get(n); break; }
+    return { title, level: +h.tagName[1], el: h, sent: pos < 0 ? -1 : sentences.findIndex((s) => s.end > pos) };
+  }).filter(Boolean);
+  topicSrc = topics.length ? "md" : "";
+}
+
+// Levels start at 1; each topic knows its parent; the top level starts unfolded.
+function initTopicTree() {
+  const min = Math.min(...topics.map((t) => t.level));
+  const stack = [];
+  topics.forEach((t, i) => {
+    t.level = Math.min(t.level - min + 1, 6);
+    while (stack.length && topics[stack[stack.length - 1]].level >= t.level) stack.pop();
+    t.parent = stack.length ? stack[stack.length - 1] : -1;
+    t.kids = false;
+    if (t.parent >= 0) topics[t.parent].kids = true;
+    stack.push(i);
+  });
+  topicOpen = new Set(topics.map((t, i) => (t.level === 1 ? i : -1)).filter((i) => i >= 0));
+  topicOrder = topics.map((t, i) => i).filter((i) => topics[i].sent >= 0).sort((a, b) => topics[a].sent - topics[b].sent || a - b);
+  topicCur = -1;
+}
+
+function resetTopics() {
+  topics = []; topicSrc = ""; topicOpen = new Set(); topicOrder = []; topicCur = -1; topicFilter = "";
+  $("topics-search").value = "";
+}
+
+function topicVisible(i) {
+  for (let p = topics[i].parent; p >= 0; p = topics[p].parent) if (!topicOpen.has(p)) return false;
+  return true;
+}
+function renderTopics() {
+  const list = $("topics-list");
+  list.replaceChildren();
+  $("topics-src").textContent = topicSrc === "outline" ? "From the PDF's table of contents"
+    : topicSrc === "detected" ? "Detected headings (some may be missed or wrong)" : "";
+  $("topics-src").hidden = !$("topics-src").textContent;
+  $("topics-search").hidden = topics.length <= 30;
+  if (!topics.length) {
+    list.innerHTML = `<p class="hint notes-empty">${mode === "pdf" && !sentences.length
+      ? "This PDF has no text (it may be a scanned image), so there are no topics."
+      : "This document has no headings to list."}</p>`;
+    return;
+  }
+  const q = normT(topicFilter);
+  let shown = 0;
+  topics.forEach((t, i) => {
+    if (q ? !normT(t.title).includes(q) : !topicVisible(i)) return;
+    shown++;
+    const row = document.createElement("div");
+    row.className = `tp l${t.level}` + (i === topicCur ? " on" : "");
+    row.dataset.i = i;
+    row.setAttribute("role", "treeitem");
+    row.setAttribute("aria-level", t.level);
+    row.style.paddingLeft = (q ? 0 : (t.level - 1) * 14) + "px";
+    const fold = document.createElement("button");
+    fold.type = "button";
+    fold.tabIndex = -1;
+    fold.className = "tp-fold" + (t.kids && !q ? "" : " none");
+    if (t.kids && !q) {
+      const open = topicOpen.has(i);
+      fold.textContent = open ? "▾" : "▸";
+      fold.title = fold.ariaLabel = open ? "Fold" : "Unfold";
+      row.setAttribute("aria-expanded", open);
+      fold.onclick = () => toggleTopicFold(i);
+    }
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "tp-go";
+    const s = document.createElement("span");
+    s.textContent = t.title;
+    go.append(s);
+    if (t.page) { const b = document.createElement("b"); b.textContent = t.page; b.title = "Page " + t.page; go.append(b); }
+    go.onclick = () => goToTopic(i);
+    row.append(fold, go);
+    list.append(row);
+  });
+  if (!shown) list.innerHTML = '<p class="hint notes-empty">No topic matches.</p>';
+}
+function topicRow(i) { return $("topics-list").querySelector(`.tp[data-i="${i}"]`); }
+function focusTopic(i) { topicRow(i)?.querySelector(".tp-go").focus(); }
+function toggleTopicFold(i, keepFocus) {
+  if (topicOpen.has(i)) topicOpen.delete(i); else topicOpen.add(i);
+  renderTopics();
+  if (keepFocus) focusTopic(i);
+}
+
+function topicEl(t) { return mode === "pdf" ? lines[t.li]?.el : t.el; }
+function goToTopic(i) {
+  const t = topics[i];
+  if (!t || t.sent < 0) return;
+  const el = topicEl(t);
+  if (el) {
+    const r = el.getBoundingClientRect();
+    window.scrollBy({ top: r.top - Math.max(90, window.innerHeight * 0.12), left: r.left < 0 || r.right > window.innerWidth ? r.left - 40 : 0 });
+  }
+  topicJumpAt = performance.now(); // the scroll this causes shouldn't pick the heading just below
+  setTopicCur(i);
+  if (playing) playFrom(t.sent); else goTo(t.sent);
+  if (window.innerWidth <= 760) showTopicsPanel(false);
+}
+
+// The current topic: while reading, the section being read; otherwise the one scrolled to.
+function setTopicCur(i) {
+  if (i === topicCur) return;
+  topicCur = i;
+  if ($("topics").hidden) return;
+  let unfolded = false;
+  if (!topicFilter && i >= 0) for (let p = topics[i].parent; p >= 0; p = topics[p].parent) if (!topicOpen.has(p)) { topicOpen.add(p); unfolded = true; }
+  if (unfolded) renderTopics();
+  else for (const row of $("topics-list").querySelectorAll(".tp")) row.classList.toggle("on", +row.dataset.i === i);
+  topicRow(i)?.scrollIntoView({ block: "nearest" });
+}
+function topicsFollow(sentIdx) {
+  if (!topicOrder.length) return;
+  let best = -1;
+  for (const i of topicOrder) { if (topics[i].sent > sentIdx) break; best = i; }
+  setTopicCur(best);
+}
+function topicFromScroll() {
+  if (!topicOrder.length) return;
+  const mark = Math.max(120, window.innerHeight * 0.25);
+  let best = -1;
+  for (const i of topicOrder) {
+    const el = topicEl(topics[i]);
+    if (!el) continue;
+    const top = el.getBoundingClientRect().top;
+    if (top <= mark) best = i;
+    else if (top > mark + window.innerHeight * 2) break; // well below the screen: later topics are too
+  }
+  setTopicCur(best);
+}
+let topicScrollRaf = 0;
+window.addEventListener("scroll", () => {
+  if (playing || !topicOrder.length || $("topics").hidden || topicScrollRaf || performance.now() - topicJumpAt < 600) return;
+  topicScrollRaf = requestAnimationFrame(() => { topicScrollRaf = 0; topicFromScroll(); });
+}, { passive: true });
+
+function showTopicsPanel(on) {
+  if (on && window.innerWidth <= 760 && !$("notes").hidden) showNotesPanel(false); // one panel at a time on narrow windows
+  $("topics").hidden = !on;
+  document.body.classList.toggle("topics-open", on);
+  $("topicsbtn").classList.toggle("on", on);
+  $("topicsbtn").setAttribute("aria-expanded", on);
+  store.set("topicsOpen", on ? "1" : "0");
+  if (zoom === "fit") { applyZoom(); rerenderSoon(); }
+  if (on) {
+    const was = topicCur;
+    topicCur = -2; // force a refresh of the highlighted row
+    renderTopics();
+    if (playing || litIdx >= 0) topicsFollow(cur); else if (was >= 0) setTopicCur(was); else topicFromScroll();
+  }
+}
+// Called by openDoc once the document is loaded.
+function topicsReady() {
+  initTopicTree();
+  $("topicsbtn").hidden = false;
+  if (store.get("topicsOpen", "0") === "1" && window.innerWidth > 760) showTopicsPanel(true);
+  else renderTopics();
+}
+
+$("topicsbtn").onclick = () => showTopicsPanel($("topics").hidden);
+$("topics-close").onclick = () => { showTopicsPanel(false); $("topicsbtn").focus(); };
+$("topics-search").addEventListener("input", (e) => { topicFilter = e.target.value; renderTopics(); });
+$("topics").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (topicFilter) { topicFilter = ""; $("topics-search").value = ""; renderTopics(); $("topics-search").focus(); }
+    else { showTopicsPanel(false); $("topicsbtn").focus(); }
+    return;
+  }
+  const rows = [...$("topics-list").querySelectorAll(".tp")];
+  if (e.target === $("topics-search")) {
+    if (e.key === "ArrowDown" && rows[0]) { e.preventDefault(); rows[0].querySelector(".tp-go").focus(); }
+    else if (e.key === "Enter" && rows[0]) { e.preventDefault(); goToTopic(+rows[0].dataset.i); }
+    return;
+  }
+  const row = e.target.closest?.(".tp");
+  if (!row) return;
+  const k = rows.indexOf(row), i = +row.dataset.i, t = topics[i];
+  const focusRow = (r) => r?.querySelector(".tp-go").focus();
+  if (e.key === "ArrowDown") { e.preventDefault(); focusRow(rows[k + 1]); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); if (k) focusRow(rows[k - 1]); else if (!$("topics-search").hidden) $("topics-search").focus(); }
+  else if (e.key === "Home") { e.preventDefault(); focusRow(rows[0]); }
+  else if (e.key === "End") { e.preventDefault(); focusRow(rows[rows.length - 1]); }
+  else if (e.key === "ArrowRight" && t.kids && !topicFilter) { e.preventDefault(); if (!topicOpen.has(i)) toggleTopicFold(i, true); else focusRow(rows[k + 1]); }
+  else if (e.key === "ArrowLeft" && !topicFilter) {
+    e.preventDefault();
+    if (t.kids && topicOpen.has(i)) toggleTopicFold(i, true); else if (t.parent >= 0) focusTopic(t.parent);
+  }
+});
