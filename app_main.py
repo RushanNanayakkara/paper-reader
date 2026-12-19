@@ -110,6 +110,7 @@ def mcp_command() -> list[str]:
 # same /api/docs route agents use, so the server itself never reads files from disk.
 # ---------------------------------------------------------------------------
 MD_EXT = {".md", ".markdown", ".mdown", ".mkd"}
+OLD_WORD_EXT = {".doc", ".odt", ".rtf", ".pages"}
 MAX_FILE_BYTES = 60 * 1024 * 1024  # server.MAX_DOC_BYTES
 
 
@@ -133,8 +134,15 @@ def doc_payload(path: str) -> dict:
         return {"name": p.name, "format": "pdf", "data_b64": base64.b64encode(data).decode("ascii")}
     if p.suffix.lower() == ".pdf":
         raise ValueError(f"{p.name} doesn't look like a PDF file.")
+    if p.suffix.lower() == ".docx":
+        if data[:2] != b"PK":
+            raise ValueError(f"{p.name} doesn't look like a Word (.docx) file.")
+        return {"name": p.name, "format": "docx", "data_b64": base64.b64encode(data).decode("ascii")}
+    if p.suffix.lower() in OLD_WORD_EXT:
+        raise ValueError(f"Paper Reader can't read {p.suffix.lower()} files. Save {p.name} as a Word document (.docx) "
+                         "or a PDF and open that.")
     if b"\x00" in data[:8192]:
-        raise ValueError(f"Paper Reader can't read {p.name}. It opens PDF, Markdown (.md) and text files.")
+        raise ValueError(f"Paper Reader can't read {p.name}. It opens PDF, Word (.docx), Markdown (.md) and text files.")
     return {"name": p.name, "format": "md" if p.suffix.lower() in MD_EXT else "text",
             "text": data.decode("utf-8-sig", "replace")}
 
@@ -205,7 +213,7 @@ def linux_desktop_entry():
             "[Desktop Entry]", "Type=Application", "Name=Paper Reader",
             "Comment=Read PDFs and notes aloud with a voice that runs on this computer",
             f"Exec={quoted} %F", f"Icon={icon}", "Terminal=false", "Categories=Office;Viewer;Education;",
-            "MimeType=application/pdf;text/markdown;text/x-markdown;text/plain;", "StartupWMClass=PaperReader", ""])
+            "MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;text/markdown;text/x-markdown;text/plain;", "StartupWMClass=PaperReader", ""])
         target = apps / "paper-reader.desktop"
         if target.exists() and target.read_text(encoding="utf-8") == entry:
             return
@@ -324,7 +332,7 @@ def main():
     ap.add_argument("--browser", action="store_true", help="open in a browser tab instead of an app window")
     ap.add_argument("--server-only", action="store_true", help="run the server with no window")
     ap.add_argument("--self-test", action="store_true", help="check the bundled speech libraries load, then exit")
-    ap.add_argument("files", nargs="*", help="PDF, Markdown or text files to open")
+    ap.add_argument("files", nargs="*", help="PDF, Word (.docx), Markdown or text files to open")
     args, unknown = ap.parse_known_args()  # tolerate extras such as macOS's old -psn_... argument
     if unknown:
         log("ignoring arguments:", unknown)

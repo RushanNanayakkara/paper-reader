@@ -29,17 +29,23 @@ const store = {
 // ---------- opening files ----------
 const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 const isText = (f) => /\.(md|markdown|mdown|txt)$/i.test(f.name) || f.type === "text/markdown" || f.type === "text/plain";
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const isDocx = (f) => f.type === DOCX_TYPE || /\.docx$/i.test(f.name);
+const OLD_WORD = /\.(doc|odt|rtf|pages)$/i;
 
 $("file").addEventListener("change", (e) => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ""; });
 for (const ev of ["dragover", "dragenter"]) document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
 for (const ev of ["dragleave", "drop"]) document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); });
 document.addEventListener("drop", (e) => {
-  const f = [...(e.dataTransfer?.files || [])].find((f) => isPdf(f) || isText(f));
+  const f = [...(e.dataTransfer?.files || [])].find((f) => isPdf(f) || isText(f) || isDocx(f) || OLD_WORD.test(f.name));
   if (f) openFile(f);
 });
 
 async function openFile(file) {
   if (isPdf(file)) return openDoc(file.name, () => openPdf(file));
+  if (isDocx(file)) return openDoc(file.name, () => openDocx(file));
+  if (OLD_WORD.test(file.name)) return openDoc(file.name, () => showOpenError(
+    `Paper Reader can't read ${file.name.match(OLD_WORD)[0]} files. Save it as a Word document (.docx) or a PDF and open that.`));
   const md = /\.(md|markdown|mdown)$/i.test(file.name) || file.type === "text/markdown";
   const text = await file.text();
   return openDoc(file.name, () => openText(text, md ? "md" : "text"));
@@ -119,15 +125,100 @@ $("pasteform").addEventListener("submit", (e) => {
 });
 
 // Markdown and plain text share one view ("md" mode); only the renderer differs.
-function openText(text, format) {
+function openText(text, format, html) {
   mode = "md";
-  const html = format === "md" ? renderMarkdown(text) : renderPlainText(text);
+  html ??= format === "md" ? renderMarkdown(text) : renderPlainText(text);
   viewer.innerHTML = `<article class="md"><div class="mdline"></div>${html}</article>`;
   mdArticle = viewer.querySelector("article.md");
   mdLine = mdArticle.querySelector(".mdline");
   mdArticle.addEventListener("click", onMarkdownClick);
   buildMarkdownSentences();
   buildMdTopics();
+}
+
+// ---------- Word (.docx) ----------
+// The converter (mammoth, loaded on first use) turns the document into HTML, which is cleaned to a short list of
+// tags and then shown in the same view as Markdown: headings feed Topics, each table cell is read on its own, and
+// bookmarks work. Page layout isn't kept, and headers, footers, comments and Word equations are left out.
+let mammothLoad = null;
+function loadMammoth() {
+  return (mammothLoad ||= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/static/mammoth/mammoth.browser.min.js?v=1";
+    s.onload = () => resolve(window.mammoth);
+    s.onerror = () => { mammothLoad = null; reject(new Error("the Word reader didn't load")); };
+    document.head.appendChild(s);
+  }));
+}
+
+const DOCX_TAGS = new Set("h1 h2 h3 h4 h5 h6 p ul ol li table thead tbody tr th td strong em b i u s sup sub a br blockquote pre code hr".split(" "));
+function cleanDocxHtml(html) {
+  const src = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
+  const out = document.createElement("div");
+  const copy = (from, to) => {
+    for (const n of from.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) { to.append(n.data); continue; }
+      if (n.nodeType !== Node.ELEMENT_NODE) continue;
+      const tag = n.tagName.toLowerCase();
+      if (tag === "img") {
+        const alt = (n.getAttribute("alt") || "").trim();
+        const sp = document.createElement("span");
+        sp.className = "img noread";
+        sp.textContent = `[image${alt ? ": " + alt : ""}]`;
+        to.append(sp);
+        continue;
+      }
+      if (!DOCX_TAGS.has(tag)) { copy(n, to); continue; } // unknown wrapper: keep its contents
+      const el = document.createElement(tag);
+      if (n.id) el.id = n.id; // footnote anchors
+      if (tag === "a") {
+        const href = n.getAttribute("href") || "";
+        if (/^(https?:|mailto:|#)/i.test(href)) el.setAttribute("href", href);
+        if (/^https?:/i.test(href)) { el.target = "_blank"; el.rel = "noopener"; }
+        if (/^#(foot|end)note-ref-/.test(href)) el.className = "noread"; // the "↑" back to the text
+      }
+      if (tag === "td" || tag === "th") {
+        for (const a of ["colspan", "rowspan"]) if (/^\d{1,3}$/.test(n.getAttribute(a) || "")) el.setAttribute(a, n.getAttribute(a));
+      }
+      copy(n, el);
+      if (tag === "table") { const w = document.createElement("div"); w.className = "table-wrap"; w.append(el); to.append(w); }
+      else if (tag === "ol" && /^(foot|end)note-/.test(n.firstElementChild?.id || "")) {
+        const h = document.createElement("h2"); // the converter lists footnotes at the end; give them a heading
+        h.textContent = "Notes";
+        to.append(h, el);
+      } else to.append(el);
+    }
+  };
+  copy(src, out);
+  return out.innerHTML;
+}
+
+async function openDocx(file) {
+  mode = "md";
+  viewer.innerHTML = '<p class="hint"><span class="spin"></span> Reading Word document…</p>';
+  let html;
+  try {
+    const mammoth = await loadMammoth();
+    const res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, {
+      styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => p.subtitle:fresh"],
+    });
+    html = cleanDocxHtml(res.value);
+  } catch (e) {
+    console.warn("docx:", e);
+    showOpenError(`Couldn't read ${file.name}. It may be damaged, password-protected or not a Word (.docx) file.`);
+    return;
+  }
+  openText("", "md", html);
+  if (!sentences.length) viewer.insertAdjacentHTML("afterbegin", '<p class="hint">This Word document has no text to read.</p>');
+}
+
+function showOpenError(msg) {
+  mode = "md";
+  sentences = []; stream = ""; // nothing to read (and don't keep the previous document's)
+  const p = document.createElement("p");
+  p.className = "hint";
+  p.textContent = msg;
+  viewer.replaceChildren(p);
 }
 
 async function openPdf(file) {
@@ -806,6 +897,9 @@ async function loadPushedDoc(id) {
     if (meta.format === "pdf") {
       const file = new File([await cr.blob()], meta.name, { type: "application/pdf" });
       await openDoc(meta.name, () => openPdf(file));
+    } else if (meta.format === "docx") {
+      const file = new File([await cr.blob()], meta.name, { type: DOCX_TYPE });
+      await openDoc(meta.name, () => openDocx(file));
     } else {
       const text = await cr.text();
       await openDoc(meta.name, () => openText(text, meta.format));

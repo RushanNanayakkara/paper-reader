@@ -1,6 +1,6 @@
 ---
 name: paper-reader
-description: Read research papers, drafts, notes and agent-written text aloud in Paper Reader, a local text-to-speech app with line highlighting. Use when the user wants to listen to a PDF, Markdown or text file, hear a specific section ("read me section 4.3"), have a summary or explanation read aloud, or pause, resume or skip while listening.
+description: Read research papers, drafts, notes and agent-written text aloud in Paper Reader, a local text-to-speech app with line highlighting. Use when the user wants to listen to a PDF, Word (.docx), Markdown or text file, hear a specific section ("read me section 4.3"), have a summary or explanation read aloud, or pause, resume or skip while listening.
 ---
 
 # Paper Reader

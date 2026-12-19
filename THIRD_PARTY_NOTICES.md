@@ -37,6 +37,9 @@ The full text of the GPL-3.0 is at https://www.gnu.org/licenses/gpl-3.0.txt.
 | pythonnet, clr-loader (Windows) | 3.2.1 / 0.3.1 | MIT | https://github.com/pythonnet/pythonnet |
 | bottle, proxy_tools (Windows, via pywebview) | 0.13.4 / 0.1.0 | MIT | https://github.com/bottlepy/bottle |
 | PDF.js | 4.10.38 | Apache-2.0 | https://github.com/mozilla/pdf.js |
+| mammoth (Word reader; `static/mammoth/`, licence alongside) | 1.13.1 | BSD-2-Clause | https://github.com/mwilliamson/mammoth.js |
+| JSZip, underscore, @xmldom/xmldom, base64-js, xmlbuilder (inside mammoth's browser build) | — | MIT (JSZip: MIT or GPL-3.0, used under MIT) | https://github.com/Stuk/jszip and others |
+| lop, dingbat-to-unicode (inside mammoth's browser build) | — | BSD-2-Clause | https://github.com/mwilliamson |
 | Python | 3.12 | PSF License | https://www.python.org |
 
 Not bundled, downloaded by the app on first launch at the user's request:

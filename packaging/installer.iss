@@ -1,5 +1,5 @@
 ; Inno Setup script for the Windows installer.
-;   iscc /DAppVersion=1.8.0 packaging\installer.iss
+;   iscc /DAppVersion=1.9.0 packaging\installer.iss
 ; Installs per user (no admin rights needed) into %LOCALAPPDATA%\Programs\Paper Reader.
 ; The downloaded voice model lives in %LOCALAPPDATA%\PaperReader and is kept on uninstall
 ; unless the user ticks the option to remove it.
@@ -54,10 +54,12 @@ Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes
 Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".txt"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\PaperReader.exe\SupportedTypes"; ValueType: string; ValueName: ".docx"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "PaperReader.Document"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\PaperReader.exe"; Description: "Start Paper Reader"; Flags: nowait postinstall skipifsilent

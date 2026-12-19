@@ -43,12 +43,14 @@ if sys.platform == "darwin":
                  info_plist={
                      "CFBundleShortVersionString": VERSION, "NSHighResolutionCapable": True,
                      "LSApplicationCategoryType": "public.app-category.productivity",
-                     # "Open With > Paper Reader" for PDFs, Markdown and text. "Alternate" never makes it the default.
+                     # "Open With > Paper Reader" for PDFs, Word, Markdown and text. "Alternate" never makes it the default.
                      "CFBundleDocumentTypes": [
                          {"CFBundleTypeName": "PDF document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
                           "LSItemContentTypes": ["com.adobe.pdf"]},
                          {"CFBundleTypeName": "Markdown document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
                           "LSItemContentTypes": ["net.daringfireball.markdown"]},
+                         {"CFBundleTypeName": "Word document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+                          "LSItemContentTypes": ["org.openxmlformats.wordprocessingml.document"]},
                          {"CFBundleTypeName": "Text document", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
                           "LSItemContentTypes": ["public.plain-text"]},
                      ],

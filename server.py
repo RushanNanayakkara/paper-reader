@@ -41,7 +41,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -448,11 +448,14 @@ _docs: "OrderedDict[str, dict]" = OrderedDict()  # id -> doc; only the most rece
 _clients: dict[str, dict] = {}
 
 
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
 class DocIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
-    format: str = Field(pattern="^(pdf|md|text)$")
+    format: str = Field(pattern="^(pdf|docx|md|text)$")
     text: str | None = None       # md / text
-    data_b64: str | None = None   # pdf
+    data_b64: str | None = None   # pdf / docx
     autoplay: bool = False
     start_at: str | None = Field(None, max_length=500)
 
@@ -485,9 +488,9 @@ def _push(msg: dict) -> int:
 @app.post("/api/docs")
 async def add_doc(doc: DocIn, request: Request):
     _local_only(request)
-    if doc.format == "pdf":
+    if doc.format in ("pdf", "docx"):
         if not doc.data_b64:
-            raise HTTPException(400, "pdf needs data_b64")
+            raise HTTPException(400, f"{doc.format} needs data_b64")
         content = base64.b64decode(doc.data_b64)
     else:
         if doc.text is None:
@@ -521,7 +524,7 @@ def doc_meta(doc_id: str):
 @app.get("/api/docs/{doc_id}/content")
 def doc_content(doc_id: str):
     d = _get_doc(doc_id)
-    media = {"pdf": "application/pdf", "md": "text/markdown; charset=utf-8", "text": "text/plain; charset=utf-8"}[d["format"]]
+    media = {"pdf": "application/pdf", "docx": DOCX_MIME, "md": "text/markdown; charset=utf-8", "text": "text/plain; charset=utf-8"}[d["format"]]
     return Response(d["content"], media_type=media, headers={"Cache-Control": "no-store"})
 
 

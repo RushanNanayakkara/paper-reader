@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.0 (2026-12-19)
+
+- **Word documents.** Paper Reader now opens `.docx` files from **Open file**, drag and drop, **Open With** (Windows,
+  macOS, Linux) and AI agents. They show in the same flowing view as Markdown, with headings in the Topics panel, each
+  table cell read on its own, footnotes under **Notes** at the end, and bookmarks. Headers, footers, comments and Word
+  equations are left out, and page layout isn't kept. Older `.doc`, `.odt` and `.rtf` files get a message asking for
+  `.docx` or PDF. Highlights and notes stay PDF-only.
+
 ## 1.8.0 (2026-12-17)
 
 - **Tables in PDFs are read cell by cell.** A short pause separates the cells of a row, and each row is its own

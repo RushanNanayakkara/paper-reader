@@ -4,7 +4,7 @@ Listen to research papers, drafts and notes, read aloud by a natural-sounding vo
 that runs entirely on your own computer. Paper Reader shows the document and
 highlights the line being read, so you can follow along.
 
-- **PDF, Markdown and plain text.** Open a file or paste text straight in.
+- **PDF, Word, Markdown and plain text.** Open a file or paste text straight in.
 - **Follow along.** The current sentence is shaded, and the line being spoken is highlighted.
 - **Click any line** to start reading from there.
 - **Made for papers.** It can skip citations like `[12]` and `(Smith et al., 2020)`,
@@ -41,7 +41,7 @@ Install the new version over the old one; your voice and settings are kept. You 
 
 Open **Paper Reader**, then click **Open file** or **Paste text**, or drag a file onto the window.
 
-You can also right-click a PDF, Markdown or text file and choose **Open with → Paper Reader** (on macOS, **Open With**).
+You can also right-click a PDF, Word (.docx), Markdown or text file and choose **Open with → Paper Reader** (on macOS, **Open With**).
 If Paper Reader is already open, the file opens in its window. This only adds Paper Reader to the list; it doesn't
 change which app opens these files by default (you can choose that yourself in the same menu).
 - **Windows:** set up by the installer. With the portable zip, use **Open with → Choose another app** and browse to `PaperReader.exe`.
@@ -76,13 +76,18 @@ that other PDF readers show; your original file is never changed.
 When you open it again, the bar at the bottom offers **Continue reading** from there. To mark places yourself, press
 `B` on the sentence being read (press it again to remove that bookmark); a document can have as many bookmarks as you
 like. The bookmark button next to ⏭ lists them all: click one to jump there, or × to remove it. `Shift` + `B` steps
-through them in order, and in PDFs a small ribbon in the margin shows where each one is. This works for PDFs, Markdown
-and text, and like notes it's matched by the document's contents, not its file name.
+through them in order, and in PDFs a small ribbon in the margin shows where each one is. This works for PDFs, Word documents,
+Markdown and text, and like notes it's matched by the document's contents, not its file name.
 
 **Topics:** the **Topics** button (or `T`) opens a panel on the left listing the document's sections. Click one to
 jump there; reading carries on from that heading. PDFs use their own table of contents when they have one (most
 papers and theses made with LaTeX or Word do); otherwise Paper Reader detects the headings, and says so. Markdown
-files use their headings. The section being read, or scrolled to, is highlighted, and long lists get a search box.
+files and Word documents use their headings. The section being read, or scrolled to, is highlighted, and long lists get a search box.
+
+**Word documents (.docx)** open in the same flowing view as Markdown, not as pages: headings, paragraphs, lists,
+tables, links and footnotes (gathered under **Notes** at the end) are kept, and headers, footers, comments and Word
+equations are left out. Tracked changes are read as if accepted. Highlights and notes are for PDFs only; bookmarks
+work. Older `.doc`, `.odt` and `.rtf` files need saving as `.docx` or PDF first.
 
 **What's read:** headings, paragraphs, list items, quotes and table cells.
 Code blocks, `$$ … $$` math blocks and images are shown but skipped.
@@ -95,7 +100,7 @@ the Python standard library. It gives agents three tools:
 
 | Tool | What it does |
 |---|---|
-| `open_document` | Open a PDF, Markdown or text file by path. Optional `start_at` (a heading or phrase) and `autoplay`. |
+| `open_document` | Open a PDF, Word (.docx), Markdown or text file by path. Optional `start_at` (a heading or phrase) and `autoplay`. |
 | `read_text` | Show and read text the agent provides (Markdown or plain). |
 | `control_playback` | `play`, `pause`, `next`, `previous`, `stop`. |
 

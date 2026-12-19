@@ -25,7 +25,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 ROOT = Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:8765"
 MAX_BYTES = 60 * 1024 * 1024
@@ -182,9 +182,15 @@ def tool_open_document(args):
         if data[:5] != b"%PDF-":
             raise ToolError(f"{p.name} doesn't look like a PDF file.")
         payload.update(format="pdf", data_b64=base64.b64encode(data).decode("ascii"))
+    elif p.suffix.lower() == ".docx":
+        if data[:2] != b"PK":
+            raise ToolError(f"{p.name} doesn't look like a Word (.docx) file.")
+        payload.update(format="docx", data_b64=base64.b64encode(data).decode("ascii"))
+    elif p.suffix.lower() in (".doc", ".odt", ".rtf", ".pages"):
+        raise ToolError(f"Paper Reader can't read {p.suffix.lower()} files. Save it as .docx or PDF first.")
     else:
         if b"\x00" in data[:8192]:
-            raise ToolError(f"{p.name} looks like a binary file. Supported: PDF, Markdown (.md) and plain text.")
+            raise ToolError(f"{p.name} looks like a binary file. Supported: PDF, Word (.docx), Markdown (.md) and plain text.")
         fmt = args.get("format") or ("md" if p.suffix.lower() in MD_EXT else "text")
         payload.update(format="md" if fmt in ("md", "markdown") else "text", text=data.decode("utf-8", "replace"))
     return deliver(payload)
@@ -219,7 +225,7 @@ TOOLS = [
     {
         "name": "open_document",
         "title": "Open a document in Paper Reader",
-        "description": "Open a local PDF, Markdown (.md) or plain-text file in Paper Reader, the user's local "
+        "description": "Open a local PDF, Word (.docx), Markdown (.md) or plain-text file in Paper Reader, the user's local "
                        "read-aloud app. It shows the document in the browser and reads it aloud with a "
                        "text-to-speech voice, highlighting the line being read. Use this when the user wants a "
                        "file read to them, wants to listen to a paper or draft, or asks to open something in Paper Reader.",
@@ -227,7 +233,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Absolute path to the file (relative paths resolve against the agent's working directory)."},
-                "format": {"type": "string", "enum": ["markdown", "text"], "description": "Optional override for non-PDF files. Default: by file extension (.md = markdown, anything else = text)."},
+                "format": {"type": "string", "enum": ["markdown", "text"], "description": "Optional override for files that aren't PDF or Word. Default: by file extension (.md = markdown, anything else = text)."},
                 "start_at": _START_AT,
                 "autoplay": _AUTOPLAY,
             },
