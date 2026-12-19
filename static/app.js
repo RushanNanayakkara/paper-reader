@@ -882,6 +882,262 @@ function findSentence(query) {
   return sentences.findIndex((s) => s.end > pos);
 }
 
+// ---------- "go to" for agents: a section, figure, table, page or any text ----------
+// Captions start with "Figure 3.1", "Fig. 2", "Table 4" ...; the same label also appears in a list of
+// figures and in the text ("see Figure 3"), so a sentence that starts with it, followed by ":" or ".",
+// on a page that isn't a list of captions, wins.
+const CAP_RE = /^(fig(?:ure)?|tab(?:le)?|image|chart|algorithm|listing)\.?\s*((?:[A-Z]\.)?\d+(?:[.\-]\d+)*[a-z]?)(?![\d])\s*([:.|—–-])?/i;
+const capKind = (w) => (/^(fig|image|chart)/i.test(w) ? "figure" : /^tab/i.test(w) ? "table" : w.toLowerCase());
+const capLabel = (kind, num) => `${kind} ${num.toLowerCase()}`;
+const sentPage = (i) => (mode === "pdf" ? lines[sentences[i].lineIdx[0]]?.page : 0);
+
+// PDFs are searched line by line (a caption can land mid-sentence when it sits beside the text);
+// Word and Markdown documents sentence by sentence.
+function captionLines(li) { // the caption's first line and the lines that continue it
+  const out = [li];
+  for (let j = li + 1; j < lines.length && out.length < 6; j++) {
+    const p = lines[out[out.length - 1]], q = lines[j];
+    const gap = q.rect[1] - (p.rect[1] + p.rect[3]);
+    if (q.page !== p.page || gap < -0.2 || gap > p.rect[3] * 0.9 || Math.abs(q.rect[0] - lines[li].rect[0]) > 25 || CAP_RE.test(q.text)) break;
+    out.push(j);
+  }
+  return out;
+}
+function findCaptions() {
+  const found = [], perPage = {};
+  const add = (text, i, li, page) => {
+    const m = text.match(CAP_RE);
+    if (!m) return;
+    perPage[page] = (perPage[page] || 0) + 1;
+    const kind = capKind(m[1]);
+    found.push({ i, li, kind, label: capLabel(kind, m[2]), name: `${kind[0].toUpperCase()}${kind.slice(1)} ${m[2]}`, punct: !!m[3], page });
+  };
+  if (mode === "pdf") lines.forEach((ln, li) => add(ln.text.trim(), sentenceOfLine(li), li, ln.page));
+  else sentences.forEach((s, i) => add(sentText(i), i, -1, 0));
+  const best = new Map();
+  for (const c of found) {
+    c.score = (c.punct ? 2 : 0) - (mode === "pdf" && perPage[c.page] >= 4 ? 3 : 0);
+    const b = best.get(c.label);
+    if (!b || c.score > b.score) best.set(c.label, c);
+  }
+  for (const c of best.values()) {
+    c.lis = c.li >= 0 ? captionLines(c.li) : [];
+    c.text = c.li >= 0 ? c.lis.map((j) => lines[j].text.trim()).join(" ").replace(/\s+/g, " ") : sentText(c.i);
+    if (c.li < 0) c.alt = mdBlock(c.i)?.previousElementSibling?.querySelector(".img")?.textContent || ""; // a Word image's description
+  }
+  return [...best.values()].sort((x, y) => x.i - y.i || x.li - y.li);
+}
+// "3.2 Threat model": PDF outlines often drop the number that the heading line itself carries.
+function topicLabel(t) {
+  const m = mode === "pdf" && lines[t.li]?.text.match(/^\s*((?:\d+|[A-Z])(?:\.\d+){0,3})\.?\s+\S/);
+  return m && !t.title.trim().startsWith(m[1]) ? `${m[1]} ${t.title}` : t.title;
+}
+
+const goWords = (s) => normT(s).split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "section", "chapter"].includes(w));
+const wordHit = (w, words) => words.some((x) => x.startsWith(w) || (x.length >= 4 && w.startsWith(x)) || (w.length >= 6 && x.slice(0, 6) === w.slice(0, 6)));
+function findTopic(q) {
+  const nq = normT(q), num = /^\d+(?:\.\d+)*$/.test(q.trim()) ? q.trim().replace(/\./g, " ") : null;
+  const qw = goWords(q);
+  let best = null, bestScore = 0;
+  topics.forEach((t, i) => {
+    if (t.sent < 0) return;
+    const nt = normT(topicLabel(t)), st = stripNum(nt), tw = nt.split(" ");
+    let sc = 0;
+    if (num) sc = nt === num || nt.startsWith(num + " ") ? 100 : 0;
+    else if (nt === nq || st === nq) sc = 100;
+    else if (st.startsWith(nq)) sc = 80;
+    else if (nt.includes(nq)) sc = 60;
+    else if (qw.length && qw.every((w) => wordHit(w, tw))) sc = 40;
+    if (!sc) return;
+    sc -= t.level; // prefer "3 Methodology" over "3.4 Methodology limitations"
+    if (sc > bestScore) { best = i; bestScore = sc; }
+  });
+  return best;
+}
+
+function setCursor(i) {
+  cur = Math.max(0, Math.min(i, sentences.length - 1));
+  highlight(cur, 0);
+  updateStatus();
+}
+// Scroll so a box (viewport coordinates) is in view: centred if it fits, otherwise its top near the top.
+function scrollToBox(top, bottom, left = 0, right = 0) {
+  const head = Math.max(70, (document.querySelector("header")?.offsetHeight || 53) + 16);
+  const room = window.innerHeight - head - player.offsetHeight - 24;
+  const y = bottom - top <= room ? top - head - (room - (bottom - top)) / 2 : top - head;
+  const x = right && (left < 0 || right > window.innerWidth) ? left - 40 : 0;
+  window.scrollTo({ top: window.scrollY + y, left: window.scrollX + x, behavior: "smooth" });
+}
+function flashPdf(page, [l, t, r, b]) {
+  const wrap = viewer.querySelector(`.page[data-page="${page}"]`);
+  if (!wrap) return;
+  wrap.querySelector(".goto-flash")?.remove();
+  const el = document.createElement("div");
+  el.className = "goto-flash";
+  Object.assign(el.style, { left: l + "%", top: t + "%", width: r - l + "%", height: b - t + "%" });
+  wrap.append(el);
+  setTimeout(() => el.remove(), 4000);
+  const w = wrap.getBoundingClientRect();
+  scrollToBox(w.top + (t / 100) * w.height, w.top + (b / 100) * w.height, w.left + (l / 100) * w.width, w.left + (r / 100) * w.width);
+}
+function flashEls(els) {
+  els = els.filter(Boolean);
+  if (!els.length) return;
+  for (const el of els) { el.classList.remove("goto-flash-el"); void el.offsetWidth; el.classList.add("goto-flash-el"); }
+  setTimeout(() => els.forEach((el) => el.classList.remove("goto-flash-el")), 4000);
+  const rs = els.map((el) => el.getBoundingClientRect());
+  scrollToBox(Math.min(...rs.map((r) => r.top)), Math.max(...rs.map((r) => r.bottom)));
+}
+function mdBlock(i) {
+  const n = mdRange(sentences[i].start, sentences[i].start + 1).startContainer;
+  return (n.nodeType === 1 ? n : n.parentElement)?.closest("p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre");
+}
+
+// The figure or table that goes with a caption: the run of short lines (drawing labels, table cells, or
+// nothing at all) between the caption and the nearest line of body text, on the side it sits on.
+function captionBox(c) {
+  const kind = c.kind, p = c.page;
+  const cap = c.lis.map((j) => lines[j]);
+  const cl = Math.min(...cap.map((l) => l.rect[0])), cr = Math.max(...cap.map((l) => l.rect[0] + l.rect[2]));
+  const ct = Math.min(...cap.map((l) => l.rect[1])), cb = Math.max(...cap.map((l) => l.rect[1] + l.rect[3]));
+  const [x0, x1] = cr <= 52 ? [1, 51] : cl >= 48 ? [49, 99] : [4, 96];
+  const [a, b] = pageLines[p];
+  const mine = new Set(c.lis), body = [];
+  for (let j = a; j < b; j++) {
+    if (mine.has(j)) continue;
+    const [l, t, w, h] = lines[j].rect;
+    if (l < x1 && l + w > x0 && w >= 0.55 * (x1 - x0)) body.push([t, t + h]);
+  }
+  const above = Math.max(3, ...body.filter(([, bt]) => bt <= ct + 0.3).map(([, bt]) => bt));
+  const below = Math.min(97, ...body.filter(([t]) => t >= cb - 0.3).map(([t]) => t));
+  const up = ct - above >= 5, down = below - cb >= 5;
+  const fig = [x0, above + 0.3, x1, cb + 0.8], tab = [x0, ct - 0.8, x1, below - 0.3], capOnly = [x0, ct - 0.8, x1, cb + 0.8];
+  if (kind === "table") return down ? tab : up ? fig : capOnly; // table captions usually sit above the table
+  return up ? fig : down ? tab : capOnly;                         // figure captions usually sit below the figure
+}
+
+const pageNote = (i) => (mode === "pdf" ? ` on page ${sentPage(i)}` : "");
+const quote = (i) => { const t = sentText(i); return `"${t.length > 120 ? t.slice(0, 117) + "…" : t}"`; };
+
+function showCaption(c, read) {
+  setCursor(c.i);
+  if (mode === "pdf") flashPdf(c.page, captionBox(c));
+  else { const el = mdBlock(c.i); flashEls([el, el?.previousElementSibling?.querySelector(".img") ? el.previousElementSibling : null]); }
+  if (read) playFrom(cur);
+  const t = c.text.length > 160 ? c.text.slice(0, 157) + "…" : c.text;
+  return { ok: true, message: `Showing ${c.name}${c.page ? ` on page ${c.page}` : ""}: "${t}"` };
+}
+function showTopic(ti, read) {
+  const t = topics[ti];
+  setCursor(t.sent);
+  topicJumpAt = performance.now();
+  setTopicCur(ti);
+  if (mode === "pdf") { const ln = lines[t.li]; if (ln) flashPdf(ln.page, [ln.rect[0] - 1, ln.rect[1] - 0.6, ln.rect[0] + ln.rect[2] + 1, ln.rect[1] + ln.rect[3] + 0.6]); }
+  else flashEls([t.el]);
+  if (read) playFrom(cur);
+  return { ok: true, message: `Went to the section "${topicLabel(t)}"${pageNote(t.sent)}.` };
+}
+function showSentence(i, read, what) {
+  setCursor(i);
+  if (mode === "pdf") {
+    const ls = sentences[i].lineIdx.map((j) => lines[j]).filter((l) => l.page === sentPage(i));
+    flashPdf(ls[0].page, [Math.min(...ls.map((l) => l.rect[0])) - 1, Math.min(...ls.map((l) => l.rect[1])) - 0.6,
+      Math.max(...ls.map((l) => l.rect[0] + l.rect[2])) + 1, Math.max(...ls.map((l) => l.rect[1] + l.rect[3])) + 0.6]);
+  } else flashEls([mdBlock(i)]);
+  if (read) playFrom(cur);
+  return { ok: true, message: `Went to ${what}${pageNote(i)}: ${quote(i)}` };
+}
+function showPage(n, read) {
+  if (mode !== "pdf") return { ok: false, message: "This document has no pages. Give a section, figure or some text instead." };
+  if (!(n >= 1 && n <= pdfDoc.numPages)) return { ok: false, message: `There is no page ${n}; the PDF has ${pdfDoc.numPages} pages.` };
+  const wrap = viewer.querySelector(`.page[data-page="${n}"]`);
+  const i = sentences.findIndex((s, k) => sentPage(k) >= n);
+  if (i >= 0 && sentPage(i) === n) setCursor(i);
+  const head = Math.max(70, (document.querySelector("header")?.offsetHeight || 53) + 16);
+  window.scrollTo({ top: window.scrollY + wrap.getBoundingClientRect().top - head + 8, behavior: "smooth" });
+  if (read && i >= 0 && sentPage(i) === n) playFrom(cur);
+  return { ok: true, message: `Went to page ${n} of ${pdfDoc.numPages}.` };
+}
+
+function navigate(target, kind = "auto", read = false) {
+  if (!mode || !sentences.length) return { ok: false, message: "No document with readable text is open in Paper Reader." };
+  const q = String(target || "").trim();
+  if (!q) return { ok: false, message: "Say what to go to." };
+  let m;
+  // Pages: "page 12", "p. 12", or a bare number with kind "page".
+  if ((m = q.match(/^(?:p(?:age|g)?\.?\s*)(\d+)$/i)) || (kind === "page" && (m = q.match(/^(\d+)$/)))) return showPage(+m[1], read);
+  if (kind === "page") return { ok: false, message: `"${q}" isn't a page number.` };
+
+  // Figures and tables: "Figure 3.1", "fig 2", "Table 4", or just "3.1" with kind figure/table.
+  if (kind === "auto" || kind === "figure" || kind === "table") {
+    const caps = findCaptions();
+    const cm = q.match(CAP_RE) || (kind !== "auto" && /^(?:[A-Z]\.)?\d+(?:[.\-]\d+)*[a-z]?$/i.test(q) ? [q, kind, q] : null);
+    if (cm) {
+      const want = capLabel(capKind(cm[1]), cm[2]);
+      const c = caps.find((x) => x.label === want);
+      if (c) return showCaption(c, read);
+      const i = findSentence(q);
+      if (i >= 0) return showSentence(i, read, `the first mention of "${q}" (no caption found)`);
+      const have = caps.filter((x) => x.kind === capKind(cm[1])).map((x) => x.name).slice(0, 60);
+      return { ok: false, message: `Couldn't find ${q}.` + (have.length ? ` Captions found: ${have.join(", ")}.` : ` No ${capKind(cm[1])} captions were found.`) };
+    }
+    if (kind !== "auto") { // a description: "the architecture diagram"
+      const qw = goWords(q);
+      let best = null, bestHits = 0;
+      for (const c of caps) {
+        if (kind === "table" ? c.kind !== "table" : c.kind === "table") continue;
+        const hits = qw.filter((w) => wordHit(w, normT(c.text + " " + (c.alt || "")).split(" "))).length;
+        if (hits > bestHits) { best = c; bestHits = hits; }
+      }
+      if (best && bestHits >= Math.max(1, Math.ceil(qw.length / 2))) return showCaption(best, read);
+      const have = caps.filter((c) => (kind === "table" ? c.kind === "table" : c.kind !== "table")).map((c) => `"${c.text.slice(0, 90)}"`).slice(0, 40);
+      return { ok: false, message: `No ${kind} caption matches "${q}".` + (have.length ? ` Captions: ${have.join("; ")}` : "") };
+    }
+  }
+
+  if (kind === "auto" || kind === "section") {
+    const ti = findTopic(q);
+    if (ti != null) return showTopic(ti, read);
+    if (kind === "section") {
+      const i = findSentence(q);
+      if (i >= 0) return showSentence(i, read, `the text "${q}" (no section heading matched)`);
+      const have = topics.map(topicLabel).slice(0, 80);
+      return { ok: false, message: `No section matches "${q}".` + (have.length ? ` Sections: ${have.join("; ")}` : " This document has no detected sections.") };
+    }
+  }
+  const i = findSentence(q);
+  if (i >= 0) return showSentence(i, read, `"${q}"`);
+  if (/^\d+$/.test(q) && mode === "pdf") return showPage(+q, read);
+  return { ok: false, message: `Couldn't find "${q}" in the document.` + (topics.length ? ` Sections: ${topics.map(topicLabel).slice(0, 60).join("; ")}` : "") };
+}
+
+// What an agent can go to: sections, then figure and table captions.
+function contentsText() {
+  if (!mode) return "No document is open in Paper Reader.";
+  const out = [`Document: ${$("filename").textContent || "untitled"}` + (mode === "pdf" && pdfDoc ? ` (PDF, ${pdfDoc.numPages} pages)` : "")];
+  if (!sentences.length) return out.concat("No readable text.").join("\n");
+  const pg = (i) => (mode === "pdf" ? ` (p. ${sentPage(i)})` : "");
+  if (topics.length) {
+    out.push("", "Sections:");
+    for (const t of topics.slice(0, 400)) if (t.sent >= 0) out.push(`${"  ".repeat(Math.max(0, t.level - 1))}- ${topicLabel(t)}${pg(t.sent)}`);
+  } else out.push("", "Sections: none detected.");
+  const caps = findCaptions();
+  if (caps.length) {
+    out.push("", "Figures and tables:");
+    for (const c of caps.slice(0, 300)) out.push(`- ${c.text.length > 110 ? c.text.slice(0, 107) + "…" : c.text}${c.page ? ` (p. ${c.page})` : ""}`);
+  }
+  return out.join("\n");
+}
+
+function answerAsk(m) {
+  let ans;
+  try {
+    ans = m.what === "contents" ? { ok: true, message: contentsText() } : navigate(m.target, m.kind, m.read);
+  } catch (err) { ans = { ok: false, message: "Paper Reader hit an error: " + (err.message || err) }; }
+  if (ans.ok && m.what === "goto") nowEl.textContent = ans.message;
+  fetch(`/api/ask/${m.req}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ans) }).catch(() => {});
+}
+
 function ackDoc(id, body) {
   fetch(`/api/docs/${id}/ack`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 }
@@ -904,13 +1160,17 @@ async function loadPushedDoc(id) {
       const text = await cr.text();
       await openDoc(meta.name, () => openText(text, meta.format));
     }
-    let note = null;
-    if (meta.start_at && sentences.length) {
+    let note = null, found = null;
+    if (meta.go_to && sentences.length) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))); // let the layout settle before scrolling
+      const r = navigate(meta.go_to, meta.go_to_kind || "auto", false);
+      if (r.ok) found = r.message; else note = r.message + " Starting from the top.";
+    } else if (meta.start_at && sentences.length) {
       const i = findSentence(meta.start_at);
       if (i >= 0) goTo(i);
       else note = `Couldn't find "${meta.start_at}" in the document; starting from the top.`;
     }
-    ackDoc(id, { sentences: sentences.length, error: note });
+    ackDoc(id, { sentences: sentences.length, error: note, found });
     if (note) nowEl.textContent = note;
     if (meta.autoplay && sentences.length) playFrom(cur);
   } catch (err) {
@@ -958,6 +1218,7 @@ if (window.EventSource) {
     }
     else if (m.type === "open") loadPushedDoc(m.id);
     else if (m.type === "control") remoteControl(m.action);
+    else if (m.type === "ask") answerAsk(m);
   };
 }
 {

@@ -41,7 +41,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -458,6 +458,8 @@ class DocIn(BaseModel):
     data_b64: str | None = None   # pdf / docx
     autoplay: bool = False
     start_at: str | None = Field(None, max_length=500)
+    go_to: str | None = Field(None, max_length=500)
+    go_to_kind: str = Field("auto", pattern="^(auto|section|figure|table|page|text)$")
 
 
 class ControlIn(BaseModel):
@@ -501,7 +503,8 @@ async def add_doc(doc: DocIn, request: Request):
     doc_id = uuid.uuid4().hex
     _docs[doc_id] = {"name": doc.name, "format": doc.format, "content": content,
                      "autoplay": doc.autoplay, "start_at": doc.start_at,
-                     "received": False, "acked": False, "sentences": 0, "error": None}
+                     "go_to": doc.go_to, "go_to_kind": doc.go_to_kind,
+                     "received": False, "acked": False, "sentences": 0, "error": None, "found": None}
     while len(_docs) > 10:
         _docs.popitem(last=False)
     sent = _push({"type": "open", "id": doc_id})
@@ -518,7 +521,8 @@ def _get_doc(doc_id: str) -> dict:
 @app.get("/api/docs/{doc_id}/meta")
 def doc_meta(doc_id: str):
     d = _get_doc(doc_id)
-    return {k: d[k] for k in ("name", "format", "autoplay", "start_at", "received", "acked", "sentences", "error")}
+    return {k: d[k] for k in ("name", "format", "autoplay", "start_at", "go_to", "go_to_kind",
+                                 "received", "acked", "sentences", "error", "found")}
 
 
 @app.get("/api/docs/{doc_id}/content")
@@ -531,7 +535,8 @@ def doc_content(doc_id: str):
 class AckIn(BaseModel):
     stage: str = Field("loaded", pattern="^(received|loaded)$")
     sentences: int = 0
-    error: str | None = None
+    error: str | None = Field(None, max_length=20000)
+    found: str | None = Field(None, max_length=2000)
 
 
 @app.post("/api/docs/{doc_id}/ack")
@@ -540,8 +545,51 @@ def doc_ack(doc_id: str, ack: AckIn):
     d = _get_doc(doc_id)
     d["received"] = True
     if ack.stage == "loaded":
-        d["acked"], d["sentences"], d["error"] = True, ack.sentences, ack.error
+        d["acked"], d["sentences"], d["error"], d["found"] = True, ack.sentences, ack.error, ack.found
     return {"ok": True}
+
+
+# Questions for the open page: go to a place in the document, or list its sections and figures.
+_asks: "OrderedDict[str, dict]" = OrderedDict()
+
+
+class AskIn(BaseModel):
+    what: str = Field(pattern="^(goto|contents)$")
+    target: str | None = Field(None, max_length=500)
+    kind: str = Field("auto", pattern="^(auto|section|figure|table|page|text)$")
+    read: bool = False
+
+
+class AnswerIn(BaseModel):
+    ok: bool
+    message: str = Field(max_length=100000)
+
+
+@app.post("/api/ask")
+async def ask(a: AskIn, request: Request):
+    _local_only(request)
+    rid = uuid.uuid4().hex
+    _asks[rid] = {"answer": None}
+    while len(_asks) > 20:
+        _asks.popitem(last=False)
+    sent = _push({"type": "ask", "req": rid, "what": a.what, "target": a.target, "kind": a.kind, "read": a.read})
+    return {"req": rid, "sent_to_open_page": bool(sent)}
+
+
+@app.post("/api/ask/{rid}/answer")
+def ask_answer(rid: str, a: AnswerIn, request: Request):
+    _local_only(request)
+    if rid not in _asks:
+        raise HTTPException(404, "unknown or expired request")
+    _asks[rid]["answer"] = {"ok": a.ok, "message": a.message}
+    return {"ok": True}
+
+
+@app.get("/api/ask/{rid}")
+def ask_get(rid: str):
+    if rid not in _asks:
+        raise HTTPException(404, "unknown or expired request")
+    return _asks[rid]
 
 
 @app.post("/api/control")

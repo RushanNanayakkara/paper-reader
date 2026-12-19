@@ -56,6 +56,10 @@
   .ln:hover { background: var(--hl-hover); }
   .ln.sent { background: var(--hl-sentence); }
   .ln.cur { background: var(--hl-line); box-shadow: 0 0 0 1px rgba(255,140,0,.35); }
+  .goto-flash { position: absolute; border: 3px solid var(--accent); border-radius: 6px; pointer-events: none; box-shadow: 0 0 0 4px rgba(194,65,12,.18); animation: goflash 4s ease forwards; }
+  .goto-flash-el { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 4px; animation: goflashol 4s ease forwards; }
+  @keyframes goflash { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes goflashol { 0%, 75% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
 
   /* ----- Markdown documents ----- */
   .md {
@@ -449,6 +453,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=37"></script>
+<script type="module" src="/static/app.js?v=41"></script>
 </body>
 </html>

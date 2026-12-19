@@ -96,12 +96,14 @@ Scanned PDFs (images of pages with no text layer) can't be read.
 ## Let AI agents use it (MCP)
 
 `mcp_server.py` is a [Model Context Protocol](https://modelcontextprotocol.io) server that uses only
-the Python standard library. It gives agents three tools:
+the Python standard library. It gives agents five tools:
 
 | Tool | What it does |
 |---|---|
-| `open_document` | Open a PDF, Word (.docx), Markdown or text file by path. Optional `start_at` (a heading or phrase) and `autoplay`. |
+| `open_document` | Open a PDF, Word (.docx), Markdown or text file by path. Optional `go_to` (a section, figure, table, page or phrase to show), `start_at` and `autoplay`. |
 | `read_text` | Show and read text the agent provides (Markdown or plain). |
+| `go_to` | Show a place in the open document: a section ("Methodology", "3.2"), a figure or table ("Figure 2.1", or a description such as "the architecture diagram"), a page ("page 40") or a phrase. It scrolls there and outlines it for a few seconds. |
+| `list_contents` | List the open document's sections (with pages) and figure and table captions. |
 | `control_playback` | `play`, `pause`, `next`, `previous`, `stop`. |
 
 If Paper Reader isn't running, the MCP server starts it and the document appears in its window.

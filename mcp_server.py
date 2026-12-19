@@ -9,6 +9,8 @@ Standard library only. The packaged app ships it as `paper-reader-mcp`; the app'
 Tools
   open_document     open a PDF / Markdown / text file and (optionally) start reading
   read_text         show and read text the agent provides (Markdown or plain text)
+  go_to             show a section, figure, table, page or phrase in the open document
+  list_contents     the open document's sections and figure/table captions
   control_playback  play / pause / next / previous / stop in the open page
 
 If Paper Reader isn't running, the app is started (it opens its own window) and the
@@ -25,7 +27,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 ROOT = Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:8765"
 MAX_BYTES = 60 * 1024 * 1024
@@ -149,6 +151,8 @@ def deliver(payload):
                      "(their choice); reading works once that finishes.")
     if meta.get("error"):
         parts.append(f"Note: {meta['error']}")
+    elif meta.get("found"):
+        parts.append(meta["found"])
     elif payload.get("start_at"):
         parts.append(f"Positioned at \"{payload['start_at']}\".")
     if meta.get("sentences", 0) == 0:
@@ -177,7 +181,7 @@ def tool_open_document(args):
         raise ToolError(f"File is too large ({size / 1e6:.0f} MB; the limit is {MAX_BYTES / 1e6:.0f} MB).")
     data = p.read_bytes()
 
-    payload = {"name": p.name, "autoplay": bool(args.get("autoplay", False)), "start_at": args.get("start_at") or None}
+    payload = {"name": p.name, "autoplay": bool(args.get("autoplay", False)), **position(args)}
     if data[:5] == b"%PDF-" or p.suffix.lower() == ".pdf":
         if data[:5] != b"%PDF-":
             raise ToolError(f"{p.name} doesn't look like a PDF file.")
@@ -196,6 +200,15 @@ def tool_open_document(args):
     return deliver(payload)
 
 
+def position(args):
+    """Where to put the reader once the document is open: go_to (section, figure, table, page or text) or start_at."""
+    go = (args.get("go_to") or "").strip()
+    kind = args.get("go_to_kind") or "auto"
+    if kind not in GO_KINDS:
+        raise ToolError(f"go_to_kind must be one of: {', '.join(GO_KINDS)}")
+    return {"start_at": args.get("start_at") or None, "go_to": go or None, "go_to_kind": kind}
+
+
 def tool_read_text(args):
     text = args.get("text") or ""
     if not text.strip():
@@ -203,7 +216,38 @@ def tool_read_text(args):
     fmt = "text" if args.get("format") in ("text", "plain", "plain_text") else "md"
     title = (args.get("title") or ("Markdown from agent" if fmt == "md" else "Text from agent")).strip()[:200]
     return deliver({"name": title, "format": fmt, "text": text,
-                    "autoplay": bool(args.get("autoplay", False)), "start_at": args.get("start_at") or None})
+                    "autoplay": bool(args.get("autoplay", False)), **position(args)})
+
+
+def ask_page(body, seconds=20):
+    if not app_running():
+        raise ToolError("Paper Reader isn't running. Open a document first with open_document.")
+    r = api("POST", "/api/ask", body)
+    if not r.get("sent_to_open_page"):
+        raise ToolError("No Paper Reader window is open. Open a document first with open_document.")
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        ans = api("GET", f"/api/ask/{r['req']}").get("answer")
+        if ans:
+            if not ans.get("ok"):
+                raise ToolError(ans.get("message") or "Paper Reader couldn't do that.")
+            return ans.get("message", "")
+        time.sleep(0.2)
+    raise ToolError("The Paper Reader window didn't answer. It may still be loading a document; try again.")
+
+
+def tool_go_to(args):
+    target = (args.get("target") or "").strip()
+    if not target:
+        raise ToolError("target is required")
+    kind = args.get("kind") or "auto"
+    if kind not in GO_KINDS:
+        raise ToolError(f"kind must be one of: {', '.join(GO_KINDS)}")
+    return ask_page({"what": "goto", "target": target, "kind": kind, "read": bool(args.get("read", False))})
+
+
+def tool_list_contents(args):
+    return ask_page({"what": "contents"})
 
 
 def tool_control_playback(args):
@@ -218,6 +262,14 @@ def tool_control_playback(args):
 
 _START_AT = {"type": "string", "description": "Optional. Start at the first sentence containing this text "
              "(case-insensitive), e.g. a section heading like '4.2 Feature design'."}
+GO_KINDS = ("auto", "section", "figure", "table", "page", "text")
+_GO_TO = {"type": "string", "description": "Optional. Where to go once it's open, and show it on screen: a section "
+          "('Methodology', '3.2', '4.1 Feature design'), a figure or table ('Figure 3.1', 'Table 2'), a page "
+          "('page 12', the PDF's own page count) or any text from the document. Use go_to_kind to say which "
+          "when it's ambiguous, or to find a figure by description ('the architecture diagram' with kind figure)."}
+_GO_KIND = {"type": "string", "enum": list(GO_KINDS), "default": "auto",
+            "description": "What go_to names. auto guesses: 'page N' is a page, 'Figure/Table N' a caption, "
+                           "otherwise a section heading, then any text."}
 _AUTOPLAY = {"type": "boolean", "default": False, "description": "Start reading aloud immediately. "
              "Only set this when the user asked to have it read now."}
 
@@ -234,6 +286,8 @@ TOOLS = [
             "properties": {
                 "path": {"type": "string", "description": "Absolute path to the file (relative paths resolve against the agent's working directory)."},
                 "format": {"type": "string", "enum": ["markdown", "text"], "description": "Optional override for files that aren't PDF or Word. Default: by file extension (.md = markdown, anything else = text)."},
+                "go_to": _GO_TO,
+                "go_to_kind": _GO_KIND,
                 "start_at": _START_AT,
                 "autoplay": _AUTOPLAY,
             },
@@ -252,12 +306,40 @@ TOOLS = [
                 "text": {"type": "string", "description": "The content to show and read."},
                 "format": {"type": "string", "enum": ["markdown", "text"], "default": "markdown"},
                 "title": {"type": "string", "description": "Name shown in the app's header."},
+                "go_to": _GO_TO,
+                "go_to_kind": _GO_KIND,
                 "start_at": _START_AT,
                 "autoplay": _AUTOPLAY,
             },
             "required": ["text"],
             "additionalProperties": False,
         },
+    },
+    {
+        "name": "go_to",
+        "title": "Go to a place in the open document",
+        "description": "Move the open Paper Reader document to a section, figure, table, page or piece of text, "
+                       "scroll it into view and outline it briefly, so the user sees it. Use when the user asks to "
+                       "be shown something ('show me Figure 3', 'go to the methodology', 'jump to page 40'). "
+                       "If you're not sure what the document calls it, call list_contents first. On failure "
+                       "the error lists what the document does have.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "What to go to, e.g. 'Methodology', '3.2', 'Figure 2.1', 'Table 4', 'page 12', or a phrase from the text."},
+                "kind": _GO_KIND,
+                "read": {"type": "boolean", "default": False, "description": "Start reading aloud from there. Only when the user asked to listen now."},
+            },
+            "required": ["target"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_contents",
+        "title": "List sections and figures of the open document",
+        "description": "List the sections (with page numbers for PDFs) and the figure and table captions of the "
+                       "document open in Paper Reader, so you can pick a go_to target.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "control_playback",
@@ -271,7 +353,8 @@ TOOLS = [
         },
     },
 ]
-HANDLERS = {"open_document": tool_open_document, "read_text": tool_read_text, "control_playback": tool_control_playback}
+HANDLERS = {"open_document": tool_open_document, "read_text": tool_read_text, "go_to": tool_go_to,
+            "list_contents": tool_list_contents, "control_playback": tool_control_playback}
 
 
 # ---------------------------------------------------------------------------
@@ -291,8 +374,10 @@ def handle(req):
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": "paper-reader", "title": "Paper Reader", "version": VERSION},
             "instructions": "Paper Reader is the user's local read-aloud app. Use open_document to show and read "
-                            "PDF/Markdown/text files to the user, read_text for text you generate, and "
-                            "control_playback to play/pause. Don't autoplay unless the user asked to listen now.",
+                            "PDF, Word, Markdown and text files to the user (its go_to argument opens at a section, figure, "
+                            "table or page), read_text for text you generate, go_to and list_contents to show a "
+                            "place in the open document, and control_playback to play/pause. Don't autoplay "
+                            "unless the user asked to listen now.",
         }
     if method == "ping":
         return {}

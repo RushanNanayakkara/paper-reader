@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0 (2026-12-19)
+
+- **Agents can show you a place in a document.** `open_document` and `read_text` take a `go_to` target, and a new
+  `go_to` tool moves the open document: a section ("Methodology", "3.2"), a figure or table ("Figure 2.1", or a
+  description such as "the architecture diagram"), a page ("page 40") or any phrase. Paper Reader scrolls there and
+  outlines the spot for a few seconds; for a PDF figure or table the outline covers the figure or table itself, not
+  just its caption. A new `list_contents` tool lists the sections and figure and table captions so the agent can pick.
+
 ## 1.9.0 (2026-12-19)
 
 - **Word documents.** Paper Reader now opens `.docx` files from **Open file**, drag and drop, **Open With** (Windows,

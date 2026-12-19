@@ -7,7 +7,7 @@ description: Read research papers, drafts, notes and agent-written text aloud in
 
 Paper Reader is a desktop app on the user's own computer. It shows a document, reads it aloud with a
 natural voice that runs locally, and highlights the line being spoken. Its MCP server (`paper-reader`)
-gives you three tools. Nothing leaves the user's machine.
+gives you five tools. Nothing leaves the user's machine.
 
 ## When to use it
 
@@ -23,17 +23,23 @@ Don't use it just to read a file for yourself. Use your normal file tools for th
 
 | Tool | Use it for | Key arguments |
 |---|---|---|
-| `open_document` | A PDF, `.md` or text file on disk | `path` (absolute), optional `start_at`, `autoplay`, `format` |
-| `read_text` | Text you provide | `text`, optional `title`, `format` (`markdown` default or `text`), `start_at`, `autoplay` |
+| `open_document` | A PDF, Word (.docx), `.md` or text file on disk | `path` (absolute), optional `go_to`, `go_to_kind`, `autoplay`, `format` |
+| `read_text` | Text you provide | `text`, optional `title`, `format` (`markdown` default or `text`), `go_to`, `autoplay` |
+| `go_to` | Show a place in the open document | `target`, optional `kind` (`auto`, `section`, `figure`, `table`, `page`, `text`), `read` |
+| `list_contents` | The open document's sections and figure/table captions | none |
 | `control_playback` | The open document | `action`: `play`, `pause`, `next`, `previous`, `stop` |
 
 ## How to use it well
 
 1. **Use absolute paths.** Resolve the user's file to a full path before calling `open_document`.
    If they name a file loosely ("the methods chapter"), find it first and confirm if there's more than one match.
-2. **Jump to the right place with `start_at`.** It starts at the first sentence containing that text,
-   ignoring case. Use a distinctive heading or phrase, such as `"4.3 Threat model"` rather than `"4.3"`.
-   If you're not sure of the exact wording, read the file first and copy the heading as it appears.
+2. **Show the right place with `go_to`.** It accepts a section (`"Methodology"`, `"3.2"`), a figure or
+   table (`"Figure 2.1"`, `"Table 4"`), a page (`"page 40"`, counted from the PDF's first page) or a phrase,
+   scrolls there and outlines it briefly. To find a figure by what it shows, pass a description with
+   `go_to_kind: "figure"`. For a document that's already open, call the `go_to` tool instead of opening it
+   again. If you don't know what the document calls something, call `list_contents` first; a failed
+   `go_to` also lists the sections or captions it has. (`start_at`, the older option, still works:
+   it starts at the first sentence containing the text.)
 3. **Autoplay only when asked to listen now.** Set `autoplay: true` when the user says "read", "play" or
    "listen". When they say "open" or "show", leave it off so they can start it themselves.
    If the browser blocks sound before the user has clicked in the window, the play button pulses. Tell
@@ -57,7 +63,11 @@ Don't use it just to read a file for yourself. Use your normal file tools for th
 ## Examples
 
 - "Read me section 4.3 of thesis/ch4.md" → `open_document` with the absolute path,
-  `start_at: "4.3"` plus the heading text, `autoplay: true`.
+  `go_to: "4.3"`, `autoplay: true`.
+- "Open this paper and show me Figure 3" → `open_document` with `go_to: "Figure 3"`.
+- "Go to the methodology section" (paper already open) → `go_to` with `target: "methodology"`.
+- "Show me the architecture diagram" → `go_to` with `target: "architecture diagram"`, `kind: "figure"`;
+  if it fails, `list_contents` and pick the caption.
 - "Summarise this paper and read the summary to me" → write the summary, then `read_text` with
   `title: "Summary: <paper title>"`, `autoplay: true`.
 - "Open the related-work PDF, I'll listen later" → `open_document`, no autoplay.
