@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,11 +96,16 @@ def load_secret() -> bytes:
     return seed
 
 
-def gh(*args, capture=True):
-    r = subprocess.run(["gh", *args, "-R", updater.REPO], capture_output=capture, text=True)
-    if r.returncode:
-        sys.exit(f"gh {' '.join(args)} failed:\n{r.stderr}")
-    return r.stdout
+def gh(*args, capture=True, tries=4):
+    """Run gh; network hiccups (timeouts, resets) are retried so one doesn't cost a passphrase entry."""
+    for attempt in range(1, tries + 1):
+        r = subprocess.run(["gh", *args, "-R", updater.REPO], capture_output=capture, text=True)
+        if not r.returncode:
+            return r.stdout
+        if attempt < tries:
+            print(f"  that failed ({(r.stderr or '').strip().splitlines()[-1][:120] if r.stderr else 'error'}); trying again…")
+            time.sleep(5 * attempt)
+    sys.exit(f"gh {' '.join(args)} failed:\n{r.stderr}")
 
 
 def sign(args):
