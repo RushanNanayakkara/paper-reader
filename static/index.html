@@ -90,6 +90,14 @@
   .md th, .md td { border: 1px solid var(--paper-rule); padding: .35em .6em; vertical-align: top; text-align: left; }
   .md th { background: var(--code-bg); }
   .md .img { color: var(--paper-muted); font-style: italic; }
+  .md .docimg { display: inline-block; max-width: 100%; vertical-align: middle; }
+  .md .docimg img { display: block; max-width: 100%; max-height: 85vh; width: auto; height: auto; background: #fff; border-radius: 3px; cursor: zoom-in; }
+  .md .docimg img:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .md p:has(> .docimg:only-child) { text-align: center; }
+  #picview { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 96vh; cursor: zoom-out; }
+  #picview::backdrop { background: rgba(0, 0, 0, .82); }
+  #picview img { display: block; max-width: 96vw; max-height: 90vh; background: #fff; border-radius: 4px; margin: 0 auto; }
+  #picview p { color: #eee; text-align: center; font-size: 14px; margin: 8px 0 0; }
   .md .task { color: var(--paper-muted); }
   .md :is(p, li, h1, h2, h3, h4, h5, h6, td, th) { cursor: pointer; }
   .md .mdline { position: absolute; z-index: -1; display: none; pointer-events: none; border-radius: 4px; background: var(--hl-line-md); }
@@ -386,6 +394,7 @@
   </div>
 </div>
 
+<dialog id="picview" aria-label="Picture"><img id="picview-img" alt=""><p id="picview-cap"></p></dialog>
 <aside id="topics" aria-label="Topics" hidden>
   <div class="notes-head"><h2>Topics</h2><button type="button" id="topics-close" title="Close (Esc)">×</button></div>
   <div class="tp-tabs" role="tablist">
@@ -525,6 +534,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=46"></script>
+<script type="module" src="/static/app.js?v=47"></script>
 </body>
 </html>

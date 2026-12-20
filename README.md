@@ -101,9 +101,13 @@ and tables (green), your highlights, bookmarks, search matches, where the voice 
 Hover to see the section and page; click or drag to go there. **Map** in the top bar (or `M`) hides or shows it.
 
 **Word documents (.docx)** open in the same flowing view as Markdown, not as pages: headings, paragraphs, lists,
-tables, links and footnotes (gathered under **Notes** at the end) are kept, and headers, footers, comments and Word
-equations are left out. Tracked changes are read as if accepted. Highlights and notes are for PDFs only; bookmarks
-work. Older `.doc`, `.odt` and `.rtf` files need saving as `.docx` or PDF first.
+tables, pictures, links and footnotes (gathered under **Notes** at the end) are kept, and headers, footers, comments
+and Word equations are left out. Tracked changes are read as if accepted. Highlights and notes are for PDFs only; bookmarks
+work. Pictures show in place and aren't read aloud; click one (or press `Enter` on it) to see it full size, and
+captioned ones appear in the Topics panel's **Figures** tab with a preview. A few kinds can't be shown and are marked
+with a short note instead: EMF and WMF drawings (common in files from older Word, Visio or Excel), pictures linked from
+outside the document (Paper Reader never fetches them), and formats the system's browser engine can't draw, such as TIFF
+on Windows and Linux. Charts and SmartArt built inside Word aren't pictures and are left out. Older `.doc`, `.odt` and `.rtf` files need saving as `.docx` or PDF first.
 
 **What's read:** headings, paragraphs, list items, quotes and table cells.
 Code blocks, `$$ … $$` math blocks and images are shown but skipped.

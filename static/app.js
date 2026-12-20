@@ -62,6 +62,7 @@ async function openDoc(name, load) {
   bmReset();
   $("filename").textContent = name;
   docSource = null;
+  revokeDocImages();
   renderObserver?.disconnect();
   renderObserver = null;
   pdfDoc = null; lines = []; mdArticle = mdLine = null; mdNodes = []; mdNodeStart = new Map();
@@ -156,6 +157,72 @@ function loadMammoth() {
   }));
 }
 
+// Pictures. The converter hands each embedded picture to docxImage, which turns it into a local blob: URL (nothing
+// leaves the computer, and linked pictures outside the file are never fetched). Formats a browser can't draw, such
+// as EMF and WMF drawings from older Word, Visio or Excel, and pictures that fail to load, become a short note.
+const NO_SHOW = { "image/x-emf": "EMF", "image/emf": "EMF", "image/x-wmf": "WMF", "image/wmf": "WMF" };
+const PIC_MAX = 64 * 1024 * 1024;
+let docImageUrls = [];
+function revokeDocImages() { for (const u of docImageUrls) URL.revokeObjectURL(u); docImageUrls = []; }
+async function docxImage(image) {
+  const type = (image.contentType || "").toLowerCase();
+  if (NO_SHOW[type]) return { "data-why": `${NO_SHOW[type]} drawing, a format Paper Reader can't show` };
+  try {
+    const buf = await image.read();
+    if (!buf?.byteLength) return { "data-why": "picture missing from the file" };
+    if (buf.byteLength > PIC_MAX) return { "data-why": "picture too large to show" };
+    const url = URL.createObjectURL(new Blob([buf], { type: type || "application/octet-stream" }));
+    docImageUrls.push(url);
+    return { src: url };
+  } catch {
+    return { "data-why": "linked picture stored outside the document" };
+  }
+}
+function picNote(alt, why) {
+  const sp = document.createElement("span");
+  sp.className = "img noread";
+  sp.textContent = `[picture${alt ? ": " + alt : ""}${why ? ` (${why})` : ""}]`;
+  return sp;
+}
+function docPicture(n) {
+  const alt = (n.getAttribute("alt") || "").trim().replace(/\s+/g, " ");
+  const src = n.getAttribute("src") || "";
+  if (!src.startsWith("blob:")) return picNote(alt, n.getAttribute("data-why") || "");
+  const w = document.createElement("span");
+  w.className = "docimg noread";
+  const im = document.createElement("img");
+  im.src = src;
+  im.alt = alt || "Picture";
+  if (alt) im.title = alt;
+  im.tabIndex = 0;
+  w.append(im);
+  return w;
+}
+// Wait (briefly) for the pictures to load so positions are final before bookmarks, go-to and the map use them.
+// A picture that won't decode (TIFF outside Safari, a damaged file) is replaced by a note.
+function settleDocImages() {
+  const imgs = [...(mdArticle?.querySelectorAll(".docimg img") || [])];
+  if (!imgs.length) return Promise.resolve();
+  let t = 0;
+  const relayout = () => { clearTimeout(t); t = setTimeout(() => { mapMarks = null; drawMap(); }, 120); };
+  const one = (im) => im.decode().then(relayout, () => {
+    const box = im.closest(".docimg");
+    if (box?.isConnected) box.replaceWith(picNote(im.title, "a picture format this system can't show"));
+    relayout();
+  });
+  return Promise.race([Promise.all(imgs.map(one)), new Promise((r) => setTimeout(r, 4000))]);
+}
+// Click (or Enter on) a picture to see it full size.
+function showPicture(im) {
+  const d = $("picview"), big = $("picview-img");
+  big.src = im.src;
+  big.alt = im.alt;
+  $("picview-cap").textContent = im.title || "";
+  d.showModal();
+}
+$("picview").addEventListener("click", () => $("picview").close());
+$("picview").addEventListener("close", () => { $("picview-img").removeAttribute("src"); });
+
 const DOCX_TAGS = new Set("h1 h2 h3 h4 h5 h6 p ul ol li table thead tbody tr th td strong em b i u s sup sub a br blockquote pre code hr".split(" "));
 function cleanDocxHtml(html) {
   const src = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
@@ -165,14 +232,7 @@ function cleanDocxHtml(html) {
       if (n.nodeType === Node.TEXT_NODE) { to.append(n.data); continue; }
       if (n.nodeType !== Node.ELEMENT_NODE) continue;
       const tag = n.tagName.toLowerCase();
-      if (tag === "img") {
-        const alt = (n.getAttribute("alt") || "").trim();
-        const sp = document.createElement("span");
-        sp.className = "img noread";
-        sp.textContent = `[image${alt ? ": " + alt : ""}]`;
-        to.append(sp);
-        continue;
-      }
+      if (tag === "img") { to.append(docPicture(n)); continue; }
       if (!DOCX_TAGS.has(tag)) { copy(n, to); continue; } // unknown wrapper: keep its contents
       const el = document.createElement(tag);
       if (n.id) el.id = n.id; // footnote anchors
@@ -207,6 +267,7 @@ async function openDocx(file) {
     const mammoth = await loadMammoth();
     const res = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, {
       styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => p.subtitle:fresh"],
+      convertImage: mammoth.images.imgElement(docxImage),
     });
     html = cleanDocxHtml(res.value);
   } catch (e) {
@@ -215,6 +276,7 @@ async function openDocx(file) {
     return;
   }
   openText("", "md", html);
+  await settleDocImages();
   if (!sentences.length) viewer.insertAdjacentHTML("afterbegin", '<p class="hint">This Word document has no text to read.</p>');
 }
 
@@ -542,6 +604,8 @@ function mdRange(a, b) {
 }
 
 function onMarkdownClick(e) {
+  const pic = e.target.closest(".docimg img");
+  if (pic) { showPicture(pic); return; }
   if (e.target.closest("a") || !getSelection().isCollapsed) return; // let links and text selection work
   let node, offset;
   if (document.caretPositionFromPoint) {
@@ -847,6 +911,7 @@ skipBr.onchange = settingsChanged;
 
 document.addEventListener("keydown", (e) => {
   if (e.target.matches?.("input, select, textarea") || e.target.closest?.("#topics") || !mode || document.querySelector("dialog[open]") || !$("setup").hidden) return;
+  if (e.key === "Enter" && e.target.matches?.(".docimg img")) { e.preventDefault(); return showPicture(e.target); }
   // Zoom: + / - / 0 / W, and Ctrl +/- / Ctrl 0 zoom the paper rather than the whole app.
   const k = e.key;
   if (k === "+" || k === "=") { e.preventDefault(); return stepZoom(1); }
@@ -933,7 +998,7 @@ function findCaptions() {
   for (const c of best.values()) {
     c.lis = c.li >= 0 ? captionLines(c.li) : [];
     c.text = c.li >= 0 ? c.lis.map((j) => lines[j].text.trim()).join(" ").replace(/\s+/g, " ") : sentText(c.i);
-    if (c.li < 0) c.alt = mdBlock(c.i)?.previousElementSibling?.querySelector(".img")?.textContent || ""; // a Word image's description
+    if (c.li < 0) { const p = captionPicture(c); c.alt = p?.querySelector("img")?.title || p?.textContent || ""; } // a Word picture's description
   }
   return [...best.values()].sort((x, y) => x.i - y.i || x.li - y.li);
 }
@@ -1004,6 +1069,14 @@ function flashEls(els) {
   const rs = els.map((el) => el.getBoundingClientRect());
   scrollToBox(Math.min(...rs.map((r) => r.top)), Math.max(...rs.map((r) => r.bottom)));
 }
+// The picture a Word caption belongs to: in the caption's own paragraph, the block before it (captions usually sit
+// below pictures) or the block after it.
+function captionPicture(c) {
+  const el = mdBlock(c.i);
+  if (!el) return null;
+  const pick = (b) => b && (b.matches(".docimg, .img") ? b : b.querySelector(".docimg, .img"));
+  return pick(el) || pick(el.previousElementSibling) || (c.kind !== "table" && pick(el.nextElementSibling)) || null;
+}
 function mdBlock(i) {
   const n = mdRange(sentences[i].start, sentences[i].start + 1).startContainer;
   return (n.nodeType === 1 ? n : n.parentElement)?.closest("p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre");
@@ -1038,7 +1111,7 @@ const quote = (i) => { const t = sentText(i); return `"${t.length > 120 ? t.slic
 function showCaption(c, read) {
   setCursor(c.i);
   if (mode === "pdf") flashPdf(c.page, captionBox(c));
-  else { const el = mdBlock(c.i); flashEls([el, el?.previousElementSibling?.querySelector(".img") ? el.previousElementSibling : null]); }
+  else { const el = mdBlock(c.i), p = captionPicture(c); flashEls([el, p && !el.contains(p) ? p : null]); }
   if (read) playFrom(cur);
   const t = c.text.length > 160 ? c.text.slice(0, 157) + "…" : c.text;
   return { ok: true, message: `Showing ${c.name}${c.page ? ` on page ${c.page}` : ""}: "${t}"` };
@@ -2716,6 +2789,14 @@ function renderFigures() {
       cv.setAttribute("aria-hidden", "true");
       b.append(cv);
       figObserver.observe(cv);
+    } else {
+      const src = captionPicture(c)?.querySelector?.("img")?.src;
+      if (src) {
+        const im = document.createElement("img");
+        im.className = "fig-thumb ready";
+        im.src = src; im.alt = ""; im.setAttribute("aria-hidden", "true");
+        b.append(im);
+      }
     }
     const name = document.createElement("span"); name.className = "fig-name"; name.textContent = c.name;
     const pg = document.createElement("b"); pg.textContent = c.page ? "p. " + c.page : "";

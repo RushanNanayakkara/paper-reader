@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.13.0 (2026-12-20)
+
+- **Pictures in Word documents.** Pictures now show in place instead of an "[image]" note, on a white background
+  so transparent drawings stay visible in dark mode. Click one, or press `Enter` on it, to see it full size.
+  Captioned pictures get a preview in the Figures tab, and jumping to a figure outlines its picture.
+- Pictures that can't be shown are marked with a note saying why: EMF and WMF drawings, pictures linked from outside
+  the document (never fetched), and formats the system can't draw (such as TIFF on Windows and Linux).
+- Opening a Word document waits for its pictures to load, so bookmarks, go-to and the paper map land in the right place.
+
 ## 1.12.1 (2026-12-20)
 
 - **An update reopens your document.** After **Update and restart**, Paper Reader opens the document you had open
