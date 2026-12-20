@@ -36,12 +36,14 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import updater
+
 # Windows' registry often maps .js/.mjs to text/plain, which browsers refuse for modules.
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -348,7 +350,7 @@ def export_annotated(req: ExportIn, request: Request):
 # published release from GitHub; drafts and pre-releases are ignored by that endpoint.
 REPO = "RushanNanayakkara/paper-reader"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/"
-_update = {"at": 0.0, "result": None}
+_update = {"at": 0.0, "result": None, "release": None}
 _update_lock = threading.Lock()
 
 
@@ -368,6 +370,7 @@ def _check_update(force: bool) -> dict:
                                                   "Accept": "application/vnd.github+json"})
             with urllib.request.urlopen(req, timeout=15, context=_ssl_context()) as r:
                 rel = json.load(r)
+            _update["release"] = rel
             latest = _ver(rel.get("tag_name", ""))
             url = rel.get("html_url") or ""
             if latest:
@@ -376,6 +379,7 @@ def _check_update(force: bool) -> dict:
                 result["url"] = url if url.startswith(RELEASES_PAGE) else RELEASES_PAGE + "latest"
         except Exception as e:  # offline, rate-limited, no releases yet...
             result["error"] = str(e)[:200]
+        result.update(_self_update_info())
         _update.update(at=time.time(), result=result)
         return result
 
@@ -383,6 +387,57 @@ def _check_update(force: bool) -> dict:
 @app.get("/api/update")
 def update_check(force: bool = False):
     return _check_update(force)
+
+
+_updater = None
+
+
+def _get_updater():
+    global _updater
+    if _updater is None:
+        _updater = updater.Updater(data_dir() / "update")
+    return _updater
+
+
+def _self_update_info() -> dict:
+    """Whether this copy can install updates itself, and if not, why (shown under the Download button)."""
+    kind, _, reason = updater.detect()
+    if kind and not updater.RELEASE_PUBKEY:
+        kind, reason = None, "This build has no release key."
+    if kind and LAUNCH["on_quit"] is None:
+        kind, reason = None, "Paper Reader can only update itself when it runs as the desktop app."
+    return {"can_install": bool(kind), "install_note": reason}
+
+
+@app.post("/api/update/install")
+def update_install(request: Request):
+    """Download and check the newest release in the background; GET reports progress."""
+    _local_only(request, need_json=False)
+    res = _check_update(True)
+    if not res.get("newer"):
+        raise HTTPException(409, "You already have the latest version.")
+    if not res.get("can_install"):
+        raise HTTPException(409, res.get("install_note") or "This copy can't update itself.")
+    return _get_updater().start(_update["release"], res["latest"], _ssl_context(), f"paper-reader/{VERSION}")
+
+
+@app.get("/api/update/install")
+def update_install_status():
+    return _get_updater().status()
+
+
+@app.post("/api/update/restart")
+def update_restart(request: Request):
+    """Install the downloaded update: start the helper, then quit so it can replace the app."""
+    _local_only(request, need_json=False)
+    if LAUNCH["on_quit"] is None:
+        raise HTTPException(400, "not running as the desktop app")
+    try:
+        _get_updater().apply(os.getpid())
+    except updater.UpdateError as e:
+        raise HTTPException(409, str(e))
+    threading.Timer(0.5, LAUNCH["on_quit"]).start()
+    return {"ok": True}
 
 
 @app.post("/api/update/open")

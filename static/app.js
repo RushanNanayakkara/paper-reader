@@ -1344,7 +1344,7 @@ window.addEventListener("scroll", () => { // scrolling up by a screenful-ish fra
 }, { passive: true });
 showHeader();
 
-// ---------- updates: tell the user when a newer release is out (they download it themselves) ----------
+// ---------- updates: tell the user when a newer release is out; the desktop app can install it itself ----------
 function showVersion(v) { for (const el of document.querySelectorAll(".app-ver")) el.textContent = v; }
 async function checkUpdate(force) {
   const r = await fetch(`/api/update${force ? "?force=1" : ""}`);
@@ -1352,10 +1352,48 @@ async function checkUpdate(force) {
   showVersion(u.current);
   if (u.newer) {
     $("update-ver").textContent = u.latest;
+    $("update-install").hidden = !u.can_install;
+    $("update-get").classList.toggle("primary", !u.can_install);
+    if (!updating) showUpdateMsg(u.can_install ? "" : u.install_note || "");
     if (force || store.get("updateHidden") !== u.latest) $("updatebar").hidden = false;
   }
   return u;
 }
+let updating = false;
+function showUpdateMsg(text) { $("update-msg").textContent = text; $("update-msg").hidden = !text; }
+async function installUpdate() {
+  updating = true;
+  for (const id of ["update-install", "update-later"]) $(id).disabled = true;
+  const fail = (msg) => {
+    updating = false;
+    showUpdateMsg(msg + " You can still download it yourself.");
+    $("update-install").hidden = true; $("update-later").disabled = false;
+    $("update-get").classList.add("primary");
+  };
+  try {
+    showUpdateMsg("Downloading…");
+    let r = await fetch("/api/update/install", { method: "POST" });
+    let s = await r.json();
+    if (!r.ok) return fail(s.detail || "The update couldn't start.");
+    while (s.stage === "downloading" || s.stage === "verifying") {
+      showUpdateMsg(s.stage === "verifying" ? "Checking the signature…"
+        : s.total ? `Downloading… ${Math.floor((100 * s.done) / s.total)}% of ${(s.total / 1e6).toFixed(0)} MB` : "Downloading…");
+      await new Promise((res) => setTimeout(res, 500));
+      s = await (await fetch("/api/update/install")).json();
+    }
+    if (s.stage !== "ready") return fail(s.error || "The update failed.");
+    showUpdateMsg("Saving your place and notes, then restarting…");
+    stop();
+    await flushAnnots();
+    await bmSave(true);
+    r = await fetch("/api/update/restart", { method: "POST" });
+    if (!r.ok) return fail((await r.json().catch(() => ({}))).detail || "The update couldn't be installed.");
+    showUpdateMsg(`Installing ${s.version}. Paper Reader will reopen by itself in a moment.`);
+  } catch (err) {
+    fail("The update failed: " + (err.message || err) + ".");
+  }
+}
+$("update-install").onclick = installUpdate;
 $("autoupdate").checked = store.get("autoUpdate", "1") === "1";
 $("autoupdate").onchange = () => store.set("autoUpdate", $("autoupdate").checked ? "1" : "0");
 if ($("autoupdate").checked) setTimeout(() => checkUpdate(false).catch(() => {}), 3000);

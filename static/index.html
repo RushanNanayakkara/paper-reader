@@ -376,9 +376,11 @@
 
 <div id="updatebar" role="status" hidden>
   <p><b>Paper Reader <span id="update-ver"></span> is available.</b> <span class="hint">You have <span class="app-ver"></span>.</span></p>
+  <p id="update-msg" class="hint" hidden></p>
   <div class="row">
     <button type="button" id="update-later">Not now</button>
-    <button type="button" class="primary" id="update-get">Download</button>
+    <button type="button" id="update-get">Download</button>
+    <button type="button" class="primary" id="update-install" hidden>Update and restart</button>
   </div>
 </div>
 
@@ -453,6 +455,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=41"></script>
+<script type="module" src="/static/app.js?v=42"></script>
 </body>
 </html>

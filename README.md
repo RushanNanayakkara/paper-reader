@@ -28,8 +28,11 @@ Nothing else needs installing.
 
 **The first time you open it**, Paper Reader offers to download its voice (340 MB, once). After that it works offline.
 
-**Updates:** when a new version is out, Paper Reader shows a notice with a **Download** button that opens the release page.
-Install the new version over the old one; your voice and settings are kept. You can turn the check off in **About**.
+**Updates:** when a new version is out, Paper Reader shows a notice. Click **Update and restart** and it downloads the
+new version, checks its signature, saves your place and notes, installs it and reopens. Nothing installs without that
+click. Your voice, settings, notes and bookmarks are kept. If the app can't replace itself (for example, it's in a folder
+you can't write to), the notice offers **Download** instead, which opens the release page. You can turn the check off in
+**About**.
 
 **Security warnings on first launch.** The apps aren't code-signed yet (signing costs money), so your system will warn you once:
 - **Windows:** "Windows protected your PC". Click **More info**, then **Run anyway**.
@@ -127,6 +130,10 @@ Then ask your agent something like *"read me section 4.3 of thesis/ch4.md"*.
 
 - Everything runs locally. The only network access is the one-time voice download, which you start yourself (from GitHub, checked against a SHA-256 checksum),
   and the update check: one request to GitHub's API for the latest release number when the app starts. It sends nothing about you or your documents, and you can turn it off in **About**.
+- **Updates are signed.** Each release carries a list of its files' SHA-256 checksums, signed with an Ed25519 key that
+  is kept offline, off GitHub. The app has the public half built in and installs an update only if the signature is
+  valid, the list names that exact version, and the download matches its checksum. Someone who took over the GitHub
+  account or the build couldn't make the app install their release; at most it would fall back to **Download**.
 - The server listens on `127.0.0.1` only, so other computers can't reach it.
 - Documents sent by agents are kept in memory (the last 10), never written to disk, and the server never reads files from disk itself.
 - Your PDF highlights and notes are stored as small files in Paper Reader's data folder (in `annotations/`), never inside your PDFs unless you save an annotated copy. Reading positions and bookmarks are kept the same way, in `bookmarks/`.
@@ -158,6 +165,11 @@ with checksum checks. `run.bat` / `run.sh` start the plain server in a browser t
 **Building the apps:** `pip install -r requirements-build.txt`, `python tools/fetch_assets.py`, then
 `pyinstaller packaging/paper-reader.spec`. GitHub Actions (`.github/workflows/build.yml`) builds all
 three platforms, and pushing a `v*` tag attaches them to a draft release.
+
+**Releasing:** push the tag, wait for the builds, then run `python tools/release_sign.py sign vX.Y.Z` on the computer
+that holds the release key. It adds the signed checksum list to the draft; then publish it. Releases without it still
+download fine but don't update installs automatically. `tools/release_sign.py keygen` made the key (once); back the key
+file up, because without it later releases can't update existing installs.
 
 ## How it works
 

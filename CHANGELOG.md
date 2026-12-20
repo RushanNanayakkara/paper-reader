@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.11.0 (2026-12-20)
+
+- **Paper Reader updates itself.** When a new version is out, click **Update and restart**: it downloads the version
+  for your computer, saves your place and notes, installs it and reopens. On Windows it runs the new installer
+  silently (or swaps the folder for the portable version); on macOS and Linux it swaps the app folder. Nothing
+  installs without the click.
+- **Updates are signed.** The app installs an update only if its checksum list carries a valid signature from the
+  release key, which is kept offline, off GitHub; the list must name that exact version and the download must match
+  it. If anything doesn't check out, it says why and offers the release page instead. This version is the first that
+  can update itself: install it the usual way once.
+
 ## 1.10.0 (2026-12-19)
 
 - **Agents can show you a place in a document.** `open_document` and `read_text` take a `go_to` target, and a new
