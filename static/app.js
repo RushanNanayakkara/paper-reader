@@ -41,6 +41,9 @@ document.addEventListener("drop", (e) => {
   if (f) openFile(f);
 });
 
+// The open document's own bytes, so an update can reopen it after the restart.
+let docSource = null; // { name, format, blob }
+
 async function openFile(file) {
   if (isPdf(file)) return openDoc(file.name, () => openPdf(file));
   if (isDocx(file)) return openDoc(file.name, () => openDocx(file));
@@ -58,6 +61,7 @@ async function openDoc(name, load) {
   resetAnnots();
   bmReset();
   $("filename").textContent = name;
+  docSource = null;
   renderObserver?.disconnect();
   renderObserver = null;
   pdfDoc = null; lines = []; mdArticle = mdLine = null; mdNodes = []; mdNodeStart = new Map();
@@ -127,6 +131,7 @@ $("pasteform").addEventListener("submit", (e) => {
 // Markdown and plain text share one view ("md" mode); only the renderer differs.
 function openText(text, format, html) {
   mode = "md";
+  if (html == null) docSource = { name: $("filename").textContent, format, blob: new Blob([text], { type: "text/plain" }) };
   html ??= format === "md" ? renderMarkdown(text) : renderPlainText(text);
   viewer.innerHTML = `<article class="md"><div class="mdline"></div>${html}</article>`;
   mdArticle = viewer.querySelector("article.md");
@@ -194,6 +199,7 @@ function cleanDocxHtml(html) {
 }
 
 async function openDocx(file) {
+  docSource = { name: file.name, format: "docx", blob: file };
   mode = "md";
   viewer.innerHTML = '<p class="hint"><span class="spin"></span> Reading Word document…</p>';
   let html;
@@ -223,6 +229,7 @@ function showOpenError(msg) {
 
 async function openPdf(file) {
   mode = "pdf";
+  docSource = { name: file.name, format: "pdf", blob: file };
   viewer.innerHTML = '<p class="hint"><span class="spin"></span> Reading PDF…</p>';
   const buf = await file.arrayBuffer();
   pdfBytes = new Uint8Array(buf.slice(0)); // PDF.js takes ownership of buf; keep a copy for "Save annotated copy"
@@ -1235,7 +1242,7 @@ if (window.EventSource) {
   if (id) {
     history.replaceState(null, "", isAppWindow ? "/?app=1" : "/");
     loadPushedDoc(id);
-  }
+  } else resumeAfterUpdate();
 }
 
 // ---------- voices ----------
@@ -1395,6 +1402,7 @@ async function installUpdate() {
     stop();
     await flushAnnots();
     await bmSave(true);
+    await saveForResume();
     r = await fetch("/api/update/restart", { method: "POST" });
     if (!r.ok) return fail((await r.json().catch(() => ({}))).detail || "The update couldn't be installed.");
     showUpdateMsg(`Installing ${s.version}. Paper Reader will reopen by itself in a moment.`);
@@ -1403,6 +1411,30 @@ async function installUpdate() {
   }
 }
 $("update-install").onclick = installUpdate;
+
+// Reopen the document after an update's restart, at the sentence you were on.
+async function saveForResume() {
+  if (!docSource || !mode) return;
+  const q = new URLSearchParams({ name: docSource.name || "Document", format: docSource.format, pos: sentences.length ? cur : 0 });
+  try {
+    await fetch(`/api/resume?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: docSource.blob });
+  } catch {} // the update still goes ahead; the document just won't reopen by itself
+}
+async function resumeAfterUpdate() {
+  try {
+    const meta = await (await fetch("/api/resume")).json();
+    if (!meta?.format) return;
+    const r = await fetch("/api/resume/content");
+    const blob = r.ok ? await r.blob() : null;
+    fetch("/api/resume", { method: "DELETE" }).catch(() => {});
+    if (!blob || mode) return; // something else was opened meanwhile
+    if (meta.format === "pdf") await openDoc(meta.name, () => openPdf(new File([blob], meta.name, { type: "application/pdf" })));
+    else if (meta.format === "docx") await openDoc(meta.name, () => openDocx(new File([blob], meta.name, { type: DOCX_TYPE })));
+    else { const text = await blob.text(); await openDoc(meta.name, () => openText(text, meta.format)); }
+    if (sentences.length && meta.pos > 0) goTo(meta.pos);
+    nowEl.textContent = `Paper Reader was updated${meta.version ? " to " + meta.version : ""}. You're back where you were.`;
+  } catch {}
+}
 $("autoupdate").checked = store.get("autoUpdate", "1") === "1";
 $("autoupdate").onchange = () => store.set("autoUpdate", $("autoupdate").checked ? "1" : "0");
 if ($("autoupdate").checked) setTimeout(() => checkUpdate(false).catch(() => {}), 3000);

@@ -43,7 +43,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.12.0"
+VERSION = "1.12.1"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -424,6 +424,69 @@ def update_install(request: Request):
 @app.get("/api/update/install")
 def update_install_status():
     return _get_updater().status()
+
+
+# The document open when an update restarts the app, so the new version can reopen it.
+RESUME_MAX_AGE = 30 * 60
+
+
+def _resume_dir() -> Path:
+    return data_dir() / "resume"
+
+
+@app.post("/api/resume")
+async def resume_save(request: Request, name: str = "Document", format: str = "pdf", pos: int = 0):
+    _local_only(request, need_json=False)
+    if request.headers.get("content-type", "") != "application/octet-stream":
+        raise HTTPException(415, "expected application/octet-stream")
+    if format not in ("pdf", "docx", "md", "text"):
+        raise HTTPException(400, "unknown format")
+    body = await request.body()
+    if not body or len(body) > MAX_DOC_BYTES:
+        raise HTTPException(413, "document too large")
+    d = _resume_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "doc.bin").write_bytes(body)
+    (d / "meta.json").write_text(json.dumps({"name": name[:300], "format": format, "pos": max(0, pos), "at": time.time()}),
+                                 encoding="utf-8")
+    return {"ok": True}
+
+
+def _resume_meta():
+    d = _resume_dir()
+    try:
+        meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        if time.time() - meta.get("at", 0) <= RESUME_MAX_AGE and (d / "doc.bin").exists():
+            return meta
+    except Exception:
+        pass
+    _resume_clear()
+    return None
+
+
+def _resume_clear():
+    for n in ("meta.json", "doc.bin"):
+        (_resume_dir() / n).unlink(missing_ok=True)
+
+
+@app.get("/api/resume")
+def resume_get():
+    meta = _resume_meta()
+    return {**meta, "version": VERSION} if meta else {}
+
+
+@app.get("/api/resume/content")
+def resume_content():
+    if not _resume_meta():
+        raise HTTPException(404, "nothing to reopen")
+    return FileResponse(_resume_dir() / "doc.bin", media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/resume")
+def resume_delete(request: Request):
+    _local_only(request, need_json=False)
+    _resume_clear()
+    return {"ok": True}
 
 
 @app.post("/api/update/restart")

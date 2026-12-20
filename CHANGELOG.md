@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.1 (2026-12-20)
+
+- **An update reopens your document.** After **Update and restart**, Paper Reader opens the document you had open
+  again, at the sentence you were on, instead of the start screen. (This takes effect from the next update onward,
+  because the version doing the update is the one that saves the document.)
+
 ## 1.12.0 (2026-12-20)
 
 - **Find in the document.** `Ctrl` + `F` (`Cmd` + `F` on macOS), or **Find** in the top bar, searches the whole text,

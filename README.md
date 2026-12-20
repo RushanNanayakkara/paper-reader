@@ -29,7 +29,7 @@ Nothing else needs installing.
 **The first time you open it**, Paper Reader offers to download its voice (340 MB, once). After that it works offline.
 
 **Updates:** when a new version is out, Paper Reader shows a notice. Click **Update and restart** and it downloads the
-new version, checks its signature, saves your place and notes, installs it and reopens. Nothing installs without that
+new version, checks its signature, saves your place and notes, installs it and reopens with the same document at the same sentence. Nothing installs without that
 click. Your voice, settings, notes and bookmarks are kept. If the app can't replace itself (for example, it's in a folder
 you can't write to), the notice offers **Download** instead, which opens the release page. You can turn the check off in
 **About**.
