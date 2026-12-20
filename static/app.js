@@ -306,7 +306,7 @@ zoom = zoom === "fit" ? "fit" : +zoom || 1;
 
 function pageWidthPx() {
   const open = (c) => document.body.classList.contains(c) && window.innerWidth > 760 ? 340 : 0;
-  const panel = open("notes-open") + open("topics-open");
+  const panel = open("notes-open") + open("topics-open") + (document.body.classList.contains("map-open") ? 26 : 0);
   return zoom === "fit" ? window.innerWidth - 32 - panel : BASE_W * zoom;
 }
 function currentFactor() { return pageWidthPx() / BASE_W; }
@@ -762,6 +762,7 @@ function highlight(i, frac) {
     litIdx = i;
     nowEl.textContent = stream.slice(s.start, s.end);
     topicsFollow(i);
+    figuresFollow(i);
     if (mode === "pdf") for (const j of s.lineIdx) lines[j].el.classList.add("sent");
     else {
       mdSentRange = mdRange(s.start, s.end);
@@ -770,6 +771,7 @@ function highlight(i, frac) {
   }
   if (mode === "pdf") highlightPdfLine(s, pos);
   else highlightMdLine(s, pos);
+  drawMap();
 }
 function highlightPdfLine(s, pos) {
   const j = s.lineIdx.find((j) => lines[j].end >= pos) ?? s.lineIdx[s.lineIdx.length - 1];
@@ -845,6 +847,7 @@ document.addEventListener("keydown", (e) => {
   if (k === "0") { e.preventDefault(); return setZoom(1); }
   if ((k === "w" || k === "W") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return setZoom(zoom === "fit" ? 1 : "fit"); }
   if (e.code === "KeyT" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); return showTopicsPanel($("topics").hidden); }
+  if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); return showMap(!mapOn); }
   if (!sentences.length) return;
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight") { e.preventDefault(); playFrom(cur + 1); }
@@ -965,7 +968,13 @@ function scrollToBox(top, bottom, left = 0, right = 0) {
   const head = Math.max(70, (document.querySelector("header")?.offsetHeight || 53) + 16);
   const room = window.innerHeight - head - player.offsetHeight - 24;
   const y = bottom - top <= room ? top - head - (room - (bottom - top)) / 2 : top - head;
-  const x = right && (left < 0 || right > window.innerWidth) ? left - 40 : 0;
+  // Sideways (zoomed in, or a panel open): keep it clear of the side panels and the map.
+  const on = (c) => document.body.classList.contains(c) && window.innerWidth > 760;
+  const vl = (on("topics-open") ? 340 : 0) + 8;
+  const vr = window.innerWidth - (on("notes-open") ? 340 : 0) - (on("map-open") ? 26 : 0)
+    - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sbw")) || 0) - 8;
+  let x = 0;
+  if (right && (left < vl || right > vr)) x = right - left > vr - vl ? left - vl : (left + right) / 2 - (vl + vr) / 2;
   window.scrollTo({ top: window.scrollY + y, left: window.scrollX + x, behavior: "smooth" });
 }
 function flashPdf(page, [l, t, r, b]) {
@@ -1070,7 +1079,7 @@ function navigate(target, kind = "auto", read = false) {
 
   // Figures and tables: "Figure 3.1", "fig 2", "Table 4", or just "3.1" with kind figure/table.
   if (kind === "auto" || kind === "figure" || kind === "table") {
-    const caps = findCaptions();
+    const caps = docCaptions();
     const cm = q.match(CAP_RE) || (kind !== "auto" && /^(?:[A-Z]\.)?\d+(?:[.\-]\d+)*[a-z]?$/i.test(q) ? [q, kind, q] : null);
     if (cm) {
       const want = capLabel(capKind(cm[1]), cm[2]);
@@ -1121,7 +1130,7 @@ function contentsText() {
     out.push("", "Sections:");
     for (const t of topics.slice(0, 400)) if (t.sent >= 0) out.push(`${"  ".repeat(Math.max(0, t.level - 1))}- ${topicLabel(t)}${pg(t.sent)}`);
   } else out.push("", "Sections: none detected.");
-  const caps = findCaptions();
+  const caps = docCaptions();
   if (caps.length) {
     out.push("", "Figures and tables:");
     for (const c of caps.slice(0, 300)) out.push(`- ${c.text.length > 110 ? c.text.slice(0, 107) + "…" : c.text}${c.page ? ` (p. ${c.page})` : ""}`);
@@ -1606,6 +1615,7 @@ function renderAnnots() {
     }
   }
   renderNotesList();
+  mapMarks = null; drawMap();
 }
 function addPin(wrap, a, x, y, cls, label) {
   const b = document.createElement("button");
@@ -2036,6 +2046,7 @@ function bmChanged(save = true) {
   bmBtn.title = n ? `${n} bookmark${n > 1 ? "s" : ""} (B adds or removes one at the current sentence)` : "Bookmarks (B)";
   bmMarkers();
   if (!bmMenu.hidden) bmFillMenu();
+  mapMarks = null; drawMap();
 }
 
 // B: bookmark the current sentence, or remove its bookmark if it already has one.
@@ -2315,6 +2326,8 @@ function initTopicTree() {
 function resetTopics() {
   topics = []; topicSrc = ""; topicOpen = new Set(); topicOrder = []; topicCur = -1; topicFilter = "";
   $("topics-search").value = "";
+  figCache = null; figCur = -1; mapMarks = null;
+  findReset();
 }
 
 function topicVisible(i) {
@@ -2449,6 +2462,7 @@ function topicsReady() {
   $("topicsbtn").hidden = false;
   if (store.get("topicsOpen", "0") === "1" && window.innerWidth > 760) showTopicsPanel(true);
   else renderTopics();
+  sideToolsReady();
 }
 
 $("topicsbtn").onclick = () => showTopicsPanel($("topics").hidden);
@@ -2481,3 +2495,414 @@ $("topics").addEventListener("keydown", (e) => {
     if (t.kids && topicOpen.has(i)) toggleTopicFold(i, true); else if (t.parent >= 0) focusTopic(t.parent);
   }
 });
+
+// ---------- find in the document (Ctrl/Cmd+F) ----------
+// Case- and spacing-insensitive search over the text Paper Reader reads (the same text the voice uses), so a
+// phrase split across lines or pages is still found. Matches are marked on the page; the current one is outlined.
+const FIND_MAX = 5000;
+let findSrc = null, findFlat = "", findMap = [], findHits = [], findCur = -1, findQuery = "", findTimer = 0;
+function findIndex() {
+  if (findSrc === stream) return;
+  findSrc = stream;
+  const flat = [], map = [];
+  let space = false;
+  for (let k = 0; k < stream.length; k++) {
+    const c = stream[k];
+    if (/\s/.test(c)) { if (space) continue; space = true; flat.push(" "); }
+    else { space = false; flat.push(c.toLowerCase()[0]); }
+    map.push(k);
+  }
+  findFlat = flat.join(""); findMap = map;
+}
+function lineAt(pos) { // the PDF line holding stream offset pos (lines are in stream order)
+  let lo = 0, hi = lines.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (lines[mid].start <= pos) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+function hitBoxes(h) { // PDF: [{page, rect%}] for each line a match touches
+  const out = [];
+  for (let j = lineAt(h[0]); j < lines.length && lines[j].start < h[1]; j++) {
+    const ln = lines[j], s = Math.max(h[0], ln.start) - ln.start, e = Math.min(h[1], ln.end) - ln.start;
+    if (e > s) out.push({ page: ln.page, rect: rectPct(ln.page, lineBox(ln, s, e)) });
+  }
+  return out;
+}
+function clearFindMarks() {
+  for (const el of viewer.querySelectorAll(".find-hit")) el.remove();
+  CSS.highlights?.delete("pr-find");
+  CSS.highlights?.delete("pr-find-cur");
+}
+function drawFindMarks() {
+  if (mode === "pdf") {
+    findHits.forEach((h, k) => {
+      h.els = [];
+      for (const { page, rect: [l, t, w, ht] } of hitBoxes(h)) {
+        const wrap = pageEl(page);
+        if (!wrap) continue;
+        const d = document.createElement("div");
+        d.className = "find-hit";
+        Object.assign(d.style, { left: l + "%", top: t + "%", width: w + "%", height: ht + "%" });
+        wrap.querySelector(".overlay").before(d); // under the clickable lines
+        h.els.push(d);
+      }
+    });
+  } else if (CSS.highlights && findHits.length) {
+    CSS.highlights.set("pr-find", new Highlight(...findHits.map((h) => mdRange(h[0], h[1]))));
+  }
+}
+function hitRect(h) { // viewport box of a match
+  if (mode === "pdf") {
+    const rs = (h.els || []).map((el) => el.getBoundingClientRect());
+    if (!rs.length) return null;
+    return { top: Math.min(...rs.map((r) => r.top)), bottom: Math.max(...rs.map((r) => r.bottom)),
+      left: Math.min(...rs.map((r) => r.left)), right: Math.max(...rs.map((r) => r.right)) };
+  }
+  return mdRange(h[0], h[1]).getBoundingClientRect();
+}
+function findRun(q) {
+  findQuery = q;
+  clearFindMarks();
+  findHits = []; findCur = -1;
+  const nq = q.toLowerCase().replace(/\s+/g, " ").trim();
+  if (nq && sentences.length) {
+    findIndex();
+    for (let at = findFlat.indexOf(nq); at >= 0 && findHits.length < FIND_MAX; at = findFlat.indexOf(nq, at + 1))
+      findHits.push([findMap[at], findMap[at + nq.length - 1] + 1]);
+  }
+  drawFindMarks();
+  mapMarks = null; drawMap();
+  if (!findHits.length) return updateFindCount();
+  // Start at the first match from the top of the screen down (matches are in reading order).
+  const top = Math.max(70, $("findbar").getBoundingClientRect().bottom);
+  let lo = 0, hi = findHits.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; const r = hitRect(findHits[mid]); if (r && r.top < top) lo = mid + 1; else hi = mid; }
+  findGo(lo < findHits.length ? lo : 0);
+}
+function findGo(k) {
+  if (!findHits.length) return;
+  const n = findHits.length;
+  const prev = findHits[findCur];
+  findCur = ((k % n) + n) % n;
+  const h = findHits[findCur];
+  if (mode === "pdf") { prev?.els?.forEach((el) => el.classList.remove("cur")); h.els?.forEach((el) => el.classList.add("cur")); }
+  else CSS.highlights?.set("pr-find-cur", new Highlight(mdRange(h[0], h[1])));
+  const r = hitRect(h);
+  if (r) scrollToBox(r.top, r.bottom, r.left, r.right);
+  updateFindCount();
+  drawMap();
+}
+function updateFindCount() {
+  const c = $("find-count");
+  c.textContent = !findQuery.trim() ? "" : !findHits.length ? "No matches"
+    : `${findCur + 1} of ${findHits.length}${findHits.length >= FIND_MAX ? "+" : ""}`;
+  c.classList.toggle("none", !!findQuery.trim() && !findHits.length);
+}
+function openFind() {
+  if (!mode) return;
+  $("findbar").hidden = false;
+  $("findbtn").classList.add("on");
+  const sel = String(window.getSelection?.() || "").trim();
+  if (sel && sel.length < 200 && !sel.includes("\n")) { $("find-q").value = sel; findRun(sel); }
+  $("find-q").focus();
+  $("find-q").select();
+}
+function closeFind() {
+  $("findbar").hidden = true;
+  $("findbtn").classList.remove("on");
+  clearFindMarks();
+  findHits = []; findCur = -1; findQuery = "";
+  mapMarks = null; drawMap();
+}
+function findReset() { closeFind(); $("find-q").value = ""; findSrc = null; }
+$("findbtn").onclick = () => ($("findbar").hidden ? openFind() : closeFind());
+$("find-close").onclick = closeFind;
+$("find-next").onclick = () => (findQuery !== $("find-q").value ? findRun($("find-q").value) : findGo(findCur + 1));
+$("find-prev").onclick = () => (findQuery !== $("find-q").value ? findRun($("find-q").value) : findGo(findCur - 1));
+$("find-q").addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(() => findRun($("find-q").value), 200); });
+$("find-q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    clearTimeout(findTimer);
+    if (findQuery !== $("find-q").value) findRun($("find-q").value); else findGo(findCur + (e.shiftKey ? -1 : 1));
+  } else if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (!mode || document.querySelector("dialog[open]")) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && k === "f") { e.preventDefault(); e.stopPropagation(); openFind(); }
+  else if ((e.key === "F3" || ((e.ctrlKey || e.metaKey) && k === "g")) && findHits.length) {
+    e.preventDefault(); e.stopPropagation(); findGo(findCur + (e.shiftKey ? -1 : 1));
+  } else if (e.key === "Escape" && !$("findbar").hidden && !e.target.closest?.("#topics, dialog")) closeFind();
+}, true);
+
+// ---------- figures and tables, in the left panel's Figures tab ----------
+let figCache = null, figFilter = "all", figQuery = "", figCur = -1, figObserver = null, thumbChain = Promise.resolve();
+let topicsTab = store.get("topicsTab", "sections") === "figures" ? "figures" : "sections";
+function docCaptions() { return (figCache ??= mode && sentences.length ? findCaptions() : []); }
+function captionRest(c) { return c.text.replace(CAP_RE, "").trim(); }
+function setTopicsTab(t) {
+  topicsTab = t;
+  store.set("topicsTab", t);
+  for (const [id, name] of [["tab-sections", "sections"], ["tab-figures", "figures"]]) {
+    $(id).setAttribute("aria-selected", t === name);
+    $(id).classList.toggle("on", t === name);
+  }
+  $("sections-pane").hidden = t !== "sections";
+  $("figures-pane").hidden = t !== "figures";
+  if (t === "figures") renderFigures();
+}
+function renderFigures() {
+  const list = $("figures-list");
+  figObserver?.disconnect();
+  list.replaceChildren();
+  const all = docCaptions();
+  $("figures-search").hidden = all.length <= 12;
+  const counts = { figure: all.filter((c) => c.kind === "figure").length, table: all.filter((c) => c.kind === "table").length };
+  for (const b of $("fig-filter").children) {
+    const f = b.dataset.f;
+    b.classList.toggle("on", f === figFilter);
+    b.textContent = f === "all" ? `All ${all.length}` : f === "figure" ? `Figures ${counts.figure}` : `Tables ${counts.table}`;
+  }
+  if (!all.length) {
+    list.innerHTML = `<p class="hint notes-empty">No figure or table captions were found. Paper Reader looks for captions that start with "Figure", "Fig.", "Table" and similar, followed by a number.</p>`;
+    return;
+  }
+  const q = normT(figQuery);
+  const shown = all.map((c, k) => [c, k]).filter(([c]) =>
+    (figFilter === "all" || (figFilter === "table" ? c.kind === "table" : c.kind !== "table")) && (!q || normT(c.text).includes(q)));
+  if (!shown.length) { list.innerHTML = '<p class="hint notes-empty">Nothing matches.</p>'; return; }
+  if (mode === "pdf") figObserver = new IntersectionObserver(onThumbVisible, { root: list, rootMargin: "300px 0px" });
+  for (const [c, k] of shown) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "fig" + (k === figCur ? " on" : "");
+    b.dataset.k = k;
+    if (mode === "pdf") {
+      const cv = document.createElement("canvas");
+      cv.className = "fig-thumb";
+      cv.width = 280; cv.height = 90;
+      cv.setAttribute("aria-hidden", "true");
+      b.append(cv);
+      figObserver.observe(cv);
+    }
+    const name = document.createElement("span"); name.className = "fig-name"; name.textContent = c.name;
+    const pg = document.createElement("b"); pg.textContent = c.page ? "p. " + c.page : "";
+    const cap = document.createElement("span"); cap.className = "fig-cap"; cap.textContent = captionRest(c) || c.text;
+    b.append(name, pg, cap);
+    b.title = c.text;
+    b.onclick = () => { setFigCur(k); topicJumpAt = performance.now() + 800; showCaption(c, false); if (window.innerWidth <= 760) showTopicsPanel(false); };
+    list.append(b);
+  }
+}
+function onThumbVisible(entries) {
+  for (const e of entries) {
+    if (!e.isIntersecting || e.target.dataset.done) continue;
+    e.target.dataset.done = "1";
+    figObserver.unobserve(e.target);
+    const c = docCaptions()[+e.target.closest(".fig").dataset.k];
+    thumbChain = thumbChain.then(() => renderThumb(c, e.target)).catch(() => {});
+  }
+}
+// A picture of the figure or table: the region found by captionBox, rendered from the PDF page.
+async function renderThumb(c, canvas) {
+  if (!pdfDoc || !canvas.isConnected) return;
+  const doc = pdfDoc;
+  const [x0, t, x1, b] = captionBox(c);
+  const page = await doc.getPage(c.page);
+  const base = page.getViewport({ scale: 1 });
+  const cw = ((x1 - x0) / 100) * base.width, ch = ((b - t) / 100) * base.height;
+  if (cw <= 0 || ch <= 0) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const scale = Math.min((300 * dpr) / cw, (220 * dpr) / ch);
+  const vp = page.getViewport({ scale, offsetX: -(x0 / 100) * base.width * scale, offsetY: -(t / 100) * base.height * scale });
+  const off = document.createElement("canvas");
+  off.width = Math.max(1, Math.ceil(cw * scale)); off.height = Math.max(1, Math.ceil(ch * scale));
+  await page.render({ canvasContext: off.getContext("2d"), viewport: vp }).promise;
+  if (doc !== pdfDoc || !canvas.isConnected) return;
+  canvas.width = off.width; canvas.height = off.height;
+  canvas.getContext("2d").drawImage(off, 0, 0);
+  canvas.classList.add("ready");
+}
+function setFigCur(k) {
+  if (k === figCur) return;
+  figCur = k;
+  if ($("topics").hidden || topicsTab !== "figures") return;
+  for (const b of $("figures-list").querySelectorAll(".fig")) b.classList.toggle("on", +b.dataset.k === k);
+  $("figures-list").querySelector(`.fig[data-k="${k}"]`)?.scrollIntoView({ block: "nearest" });
+}
+function figuresFollow(sentIdx) { // while reading: the last caption at or before the sentence being read
+  if (topicsTab !== "figures" || $("topics").hidden || !figCache?.length) return;
+  let best = -1;
+  figCache.forEach((c, k) => { if (c.i <= sentIdx) best = k; });
+  setFigCur(best);
+}
+function figuresFromScroll() {
+  if (topicsTab !== "figures" || $("topics").hidden || !figCache?.length || performance.now() - topicJumpAt < 600) return;
+  const mark = window.innerHeight * 0.6;
+  let best = -1;
+  figCache.forEach((c, k) => { const y = captionTop(c); if (y != null && y - window.scrollY <= mark) best = k; });
+  setFigCur(best);
+}
+function captionTop(c) { // document y of a caption
+  if (mode === "pdf") { const ln = lines[c.li]; return ln ? pageY(ln.page, ln.rect[1]) : null; }
+  const el = mdBlock(c.i);
+  return el ? el.getBoundingClientRect().top + window.scrollY : null;
+}
+$("tab-sections").onclick = () => setTopicsTab("sections");
+$("tab-figures").onclick = () => setTopicsTab("figures");
+for (const b of $("fig-filter").children) b.onclick = () => { figFilter = b.dataset.f; renderFigures(); };
+$("figures-search").addEventListener("input", (e) => { figQuery = e.target.value; renderFigures(); });
+
+// ---------- paper map: the whole document as a thin strip on the right ----------
+// Pages, section starts, figures and tables, your highlights and bookmarks, search matches, where the voice is
+// reading and the part on screen. Click or drag to go there; hover to see the section and page.
+let mapOn = store.get("mapOpen", "1") === "1", mapMarks = null, mapRaf = 0, mapDrag = false;
+const pm = $("papermap"), pmCanvas = pm.querySelector("canvas");
+function pageY(p, pct) { // document y of a point on a PDF page, pct = % of the page height
+  const w = pageEl(p);
+  if (!w) return 0;
+  const r = w.getBoundingClientRect();
+  return r.top + window.scrollY + (pct / 100) * r.height;
+}
+function sentY(i) {
+  const s = sentences[i];
+  if (!s) return null;
+  if (mode === "pdf") { const ln = lines[s.lineIdx[0]]; return ln ? pageY(ln.page, ln.rect[1]) : null; }
+  const r = mdRange(s.start, Math.min(s.start + 1, s.end)).getBoundingClientRect();
+  return r.top + window.scrollY;
+}
+function buildMapMarks() {
+  const m = { H: document.documentElement.scrollHeight, pages: [], sections: [], figs: [], hls: [], bms: [], finds: [] };
+  if (mode === "pdf") {
+    for (const w of viewer.querySelectorAll(".page")) {
+      const r = w.getBoundingClientRect();
+      m.pages.push({ top: r.top + window.scrollY, h: r.height, p: +w.dataset.page });
+    }
+  } else if (mdArticle) {
+    const r = mdArticle.getBoundingClientRect();
+    m.pages.push({ top: r.top + window.scrollY, h: r.height, p: 0 });
+  }
+  for (const t of topics) {
+    if (t.sent < 0) continue;
+    const y = mode === "pdf" ? (lines[t.li] ? pageY(lines[t.li].page, lines[t.li].rect[1]) : null)
+      : t.el ? t.el.getBoundingClientRect().top + window.scrollY : null;
+    if (y != null) m.sections.push({ y, level: t.level, title: topicLabel(t) });
+  }
+  m.sections.sort((a, b) => a.y - b.y);
+  for (const c of docCaptions()) { const y = captionTop(c); if (y != null) m.figs.push({ y, kind: c.kind, name: c.name }); }
+  if (mode === "pdf") {
+    for (const a of annots) {
+      if (!pageVps[a.page]) continue;
+      const [x, yy] = a.type === "note" ? a.point : [a.quads[0][0], a.quads[0][3]];
+      m.hls.push({ y: pageY(a.page, pdfToPct(a.page, x, yy)[1]), color: a.type === "note" ? "#f59e0b" : a.color });
+    }
+  }
+  for (const { i } of bmList()) { const y = sentY(i); if (y != null) m.bms.push(y); }
+  if (findHits.length) {
+    const step = Math.max(1, Math.floor(findHits.length / 600)); // enough to show where they cluster
+    for (let k = 0; k < findHits.length; k += step) {
+      const h = findHits[k];
+      const y = mode === "pdf" ? (() => { const ln = lines[lineAt(h[0])]; return ln ? pageY(ln.page, ln.rect[1]) : null; })()
+        : mdRange(h[0], h[1]).getBoundingClientRect().top + window.scrollY;
+      if (y != null) m.finds.push(y);
+    }
+  }
+  return m;
+}
+function drawMap() {
+  if (mapRaf) return;
+  mapRaf = requestAnimationFrame(() => { mapRaf = 0; paintMap(); });
+}
+function paintMap() {
+  if (pm.hidden) return;
+  const r = pm.getBoundingClientRect();
+  if (!r.height) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(r.width * dpr), Hc = Math.round(r.height * dpr);
+  if (pmCanvas.width !== W || pmCanvas.height !== Hc) { pmCanvas.width = W; pmCanvas.height = Hc; }
+  const g = pmCanvas.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, r.width, r.height);
+  const m = (mapMarks ??= buildMapMarks());
+  const k = r.height / m.H, w = r.width;
+  const css = getComputedStyle(document.documentElement);
+  const v = (n) => css.getPropertyValue(n).trim();
+  const Y = (y) => Math.round(y * k) + 0.5;
+  // pages
+  g.fillStyle = v("--paper") || "#fff";
+  for (const p of m.pages) g.fillRect(3, Y(p.top), w - 6, Math.max(1, p.h * k - (m.pages.length > 1 ? 1 : 0)));
+  // section starts
+  g.strokeStyle = v("--muted");
+  for (const s of m.sections) {
+    g.lineWidth = s.level <= 1 ? 2 : 1;
+    g.beginPath(); g.moveTo(3, Y(s.y)); g.lineTo(s.level <= 1 ? w - 3 : w * 0.6, Y(s.y)); g.stroke();
+  }
+  // figures and tables
+  for (const f of m.figs) { g.fillStyle = f.kind === "table" ? "#0f766e" : "#2563eb"; g.fillRect(w - 8, Y(f.y) - 2, 5, 5); }
+  // highlights and notes
+  for (const h of m.hls) { g.fillStyle = h.color; g.fillRect(1, Y(h.y) - 1, 5, 3); }
+  // search matches
+  g.fillStyle = "rgba(234, 179, 8, .95)";
+  for (const y of m.finds) g.fillRect(w * 0.3, Y(y) - 1, w * 0.4, 2);
+  // bookmarks
+  g.fillStyle = v("--accent");
+  for (const y of m.bms) { g.beginPath(); g.moveTo(w, Y(y) - 4); g.lineTo(w - 6, Y(y)); g.lineTo(w, Y(y) + 4); g.fill(); }
+  // the part on screen
+  const top = window.scrollY * k, h = Math.max(6, window.innerHeight * k);
+  g.fillStyle = "rgba(194, 65, 12, .14)";
+  g.fillRect(0, top, w, h);
+  g.strokeStyle = v("--accent"); g.lineWidth = 1;
+  g.strokeRect(0.5, top + 0.5, w - 1, h - 1);
+  // where the voice is
+  if (litIdx >= 0) {
+    const y = sentY(litIdx);
+    if (y != null) { g.fillStyle = v("--accent"); g.fillRect(0, Y(y) - 1, w, 3); }
+  }
+}
+function showMap(on) {
+  mapOn = on;
+  store.set("mapOpen", on ? "1" : "0");
+  const vis = on && !!mode;
+  pm.hidden = !vis;
+  document.body.classList.toggle("map-open", vis);
+  $("mapbtn").classList.toggle("on", on);
+  $("mapbtn").setAttribute("aria-pressed", on);
+  setScrollbarWidth();
+  if (zoom === "fit") { applyZoom(); rerenderSoon(); }
+  mapMarks = null; drawMap();
+}
+function setScrollbarWidth() {
+  document.documentElement.style.setProperty("--sbw", Math.max(0, window.innerWidth - document.documentElement.clientWidth) + "px");
+}
+function mapDocY(e) { const r = pm.getBoundingClientRect(); return ((e.clientY - r.top) / r.height) * (mapMarks?.H || document.documentElement.scrollHeight); }
+function mapJump(e) { window.scrollTo({ top: mapDocY(e) - window.innerHeight / 2, behavior: "auto" }); }
+function mapTip(e) {
+  const tip = $("map-tip"), m = mapMarks;
+  if (!m) return;
+  const y = mapDocY(e), near = (4 / pm.getBoundingClientRect().height) * m.H;
+  const fig = m.figs.find((f) => Math.abs(f.y - y) <= near);
+  let sec = null;
+  for (const s of m.sections) { if (s.y <= y) sec = s; else break; }
+  const pg = m.pages.find((p) => y >= p.top && y < p.top + p.h + 18);
+  const parts = [fig?.name, sec?.title, pg?.p ? "p. " + pg.p : ""].filter(Boolean);
+  if (!parts.length) { tip.hidden = true; return; }
+  tip.textContent = parts.join(" · ");
+  tip.hidden = false;
+  tip.style.top = Math.max(0, e.clientY - pm.getBoundingClientRect().top - 12) + "px";
+}
+pm.addEventListener("pointerdown", (e) => { mapDrag = true; pm.setPointerCapture(e.pointerId); mapJump(e); e.preventDefault(); });
+pm.addEventListener("pointermove", (e) => { if (mapDrag) mapJump(e); mapTip(e); });
+pm.addEventListener("pointerup", () => { mapDrag = false; });
+pm.addEventListener("pointercancel", () => { mapDrag = false; });
+pm.addEventListener("pointerleave", () => { if (!mapDrag) $("map-tip").hidden = true; });
+$("mapbtn").onclick = () => showMap(!mapOn);
+window.addEventListener("scroll", () => { drawMap(); if (!playing && !$("topics").hidden && topicsTab === "figures") figuresFromScroll(); }, { passive: true });
+let mapResizeT = 0;
+window.addEventListener("resize", () => { setScrollbarWidth(); clearTimeout(mapResizeT); mapResizeT = setTimeout(() => { mapMarks = null; drawMap(); }, 200); });
+new ResizeObserver(() => { mapMarks = null; drawMap(); }).observe(viewer); // zoom, reflow, panels
+function sideToolsReady() { // called when a document has loaded
+  $("findbtn").hidden = false;
+  $("mapbtn").hidden = false;
+  showMap(mapOn);
+  setTopicsTab(topicsTab);
+}

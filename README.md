@@ -65,6 +65,8 @@ Closing the window quits the app.
 | `Ctrl` + `S` | Save an annotated copy of the PDF |
 | `B` / `Shift` + `B` | Bookmark the current sentence (or remove its bookmark) / go to the next bookmark |
 | `T` | Show or hide the Topics panel |
+| `Ctrl` + `F` (`Cmd` + `F` on macOS) | Find in the document; `Enter` / `Shift` + `Enter` (or `F3`) for the next / previous match, `Esc` to close |
+| `M` | Show or hide the paper map |
 
 Your voice, speed, zoom, citation and bracket settings are remembered between sessions.
 
@@ -86,6 +88,17 @@ Markdown and text, and like notes it's matched by the document's contents, not i
 jump there; reading carries on from that heading. PDFs use their own table of contents when they have one (most
 papers and theses made with LaTeX or Word do); otherwise Paper Reader detects the headings, and says so. Markdown
 files and Word documents use their headings. The section being read, or scrolled to, is highlighted, and long lists get a search box.
+The panel's **Figures** tab lists every figure and table caption ("Figure 3.1", "Table 2", "Fig. 4" and so on) with its
+page and, in PDFs, a small picture of the figure or table itself. Filter by figures or tables, and click one to jump
+there with it outlined.
+
+**Find:** `Ctrl` + `F` (or **Find** in the top bar) searches the whole document, ignoring case and line breaks, so a
+phrase split across lines or pages is still found. Every match is marked, the current one is outlined, and the bar
+shows how many there are.
+
+**Paper map:** a thin strip down the right edge shows the whole document at once: pages, section starts, figures (blue)
+and tables (green), your highlights, bookmarks, search matches, where the voice is reading and the part on screen.
+Hover to see the section and page; click or drag to go there. **Map** in the top bar (or `M`) hides or shows it.
 
 **Word documents (.docx)** open in the same flowing view as Markdown, not as pages: headings, paragraphs, lists,
 tables, links and footnotes (gathered under **Notes** at the end) are kept, and headers, footers, comments and Word

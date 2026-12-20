@@ -260,6 +260,54 @@
   body.topics-open #viewer { padding-left: 356px; }
   body.topics-open #player { left: calc((100% + 340px) / 2); width: min(calc(100% - 372px), 860px); }
   body.topics-open.notes-open #player { left: 50%; width: min(calc(100% - 712px), 860px); }
+  .tp-tabs { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
+  .tp-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; color: var(--muted); }
+  .tp-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .tp-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #fig-filter { display: flex; gap: 6px; padding: 10px 14px 0; flex-wrap: wrap; }
+  #fig-filter button { padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+  #fig-filter button.on { border-color: var(--accent); color: var(--accent); }
+  #figures-search { margin: 8px 14px 0; padding: 6px 10px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  #figures-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #figures-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .fig { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: baseline; width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; background: none; }
+  .fig:hover { background: var(--hl-hover, rgba(127,127,127,.12)); }
+  .fig.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .fig-thumb { grid-column: 1 / -1; display: block; width: 100%; height: auto; max-height: 200px; object-fit: contain; background: #fff; border-radius: 4px; border: 1px solid var(--line); margin-bottom: 4px; }
+  .fig-thumb:not(.ready) { height: 70px; background: repeating-linear-gradient(135deg, #f4f2ee 0 8px, #ebe8e2 8px 16px); }
+  .fig-name { font-weight: 600; }
+  .fig.on .fig-name { color: var(--accent); }
+  .fig b { font-weight: 400; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .fig-cap { grid-column: 1 / -1; color: var(--muted); font-size: 13px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ----- find bar ----- */
+  #findbtn[hidden], #mapbtn[hidden] { display: none; }
+  #findbtn.on, #mapbtn.on { border-color: var(--accent); color: var(--accent); }
+  #findbar { position: fixed; top: calc(var(--hdr-h, 53px) + 8px); right: calc(var(--sbw, 0px) + 36px); z-index: 30; display: flex; align-items: center; gap: 6px;
+    padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+  body.notes-open #findbar { right: 376px; }
+  #findbar[hidden] { display: none; }
+  #find-q { width: 220px; padding: 5px 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  #find-q:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #find-count { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
+  #find-count.none { color: #d93025; }
+  #findbar button { padding: 4px 9px; }
+  .find-hit { position: absolute; background: rgba(250, 204, 21, .45); mix-blend-mode: multiply; border-radius: 2px; pointer-events: none; }
+  .find-hit.cur { background: rgba(249, 115, 22, .55); box-shadow: 0 0 0 2px var(--accent); }
+  ::highlight(pr-find) { background-color: rgba(250, 204, 21, .45); }
+  ::highlight(pr-find-cur) { background-color: rgba(249, 115, 22, .6); }
+
+  /* ----- paper map ----- */
+  #papermap { position: fixed; top: calc(var(--hdr-h, 53px) + 6px); bottom: 6px; right: var(--sbw, 0px); width: 22px; z-index: 8; cursor: pointer;
+    background: color-mix(in srgb, var(--line) 55%, transparent); border-radius: 6px 0 0 6px; touch-action: none; }
+  #papermap[hidden] { display: none; }
+  #papermap canvas { display: block; width: 100%; height: 100%; }
+  body.notes-open #papermap { right: 340px; }
+  #map-tip { position: absolute; right: 28px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 4px 8px; font-size: 12px;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); pointer-events: none; }
+  body.map-open #viewer { padding-right: 42px; }
+  body.map-open.notes-open #viewer { padding-right: 382px; }
+
   @media (max-width: 760px) {
     #notes, #topics { width: 100%; z-index: 11; }
     body.notes-open #viewer { padding-right: 16px; }
@@ -306,11 +354,22 @@
   <button id="pastebtn" title="Paste or type text to read">Paste text</button>
   <label class="btn primary" for="file">Open file</label>
   <input id="file" type="file" accept=".pdf,.docx,.md,.markdown,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain">
+  <button id="findbtn" title="Find in document (Ctrl+F)" aria-controls="findbar" hidden>Find</button>
+  <button id="mapbtn" title="Paper map down the right edge (M)" aria-controls="papermap" hidden>Map</button>
   <button id="notesbtn" title="Highlights and notes in this PDF" hidden>Notes</button>
   <button id="agentsbtn" title="Let AI agents open documents in Paper Reader">Agents</button>
   <button id="aboutbtn" title="Version and updates">About</button>
   <button id="quitbtn" title="Quit Paper Reader" hidden>Quit</button>
 </header>
+
+<div id="findbar" role="search" hidden>
+  <input id="find-q" type="search" placeholder="Find in document" aria-label="Find in document" autocomplete="off" spellcheck="false">
+  <span id="find-count" class="hint" aria-live="polite"></span>
+  <button type="button" id="find-prev" title="Previous match (Shift+Enter)" aria-label="Previous match">↑</button>
+  <button type="button" id="find-next" title="Next match (Enter)" aria-label="Next match">↓</button>
+  <button type="button" id="find-close" title="Close (Esc)" aria-label="Close">×</button>
+</div>
+<div id="papermap" aria-label="Paper map: click or drag to move through the document" hidden><canvas></canvas><div id="map-tip" hidden></div></div>
 
 <!-- First launch: the voice model has to be downloaded once. -->
 <div id="setup" hidden>
@@ -329,9 +388,20 @@
 
 <aside id="topics" aria-label="Topics" hidden>
   <div class="notes-head"><h2>Topics</h2><button type="button" id="topics-close" title="Close (Esc)">×</button></div>
-  <span class="hint" id="topics-src"></span>
-  <input id="topics-search" type="search" placeholder="Find a topic…" aria-label="Find a topic" hidden>
-  <div id="topics-list" role="tree" aria-label="Topics"></div>
+  <div class="tp-tabs" role="tablist">
+    <button type="button" role="tab" id="tab-sections" aria-controls="sections-pane" aria-selected="true" class="on">Sections</button>
+    <button type="button" role="tab" id="tab-figures" aria-controls="figures-pane" aria-selected="false">Figures</button>
+  </div>
+  <div id="sections-pane" class="tp-pane" role="tabpanel">
+    <span class="hint" id="topics-src"></span>
+    <input id="topics-search" type="search" placeholder="Find a topic…" aria-label="Find a topic" hidden>
+    <div id="topics-list" role="tree" aria-label="Topics"></div>
+  </div>
+  <div id="figures-pane" class="tp-pane" role="tabpanel" hidden>
+    <div id="fig-filter" role="group" aria-label="Show"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="figure">Figures</button><button type="button" data-f="table">Tables</button></div>
+    <input id="figures-search" type="search" placeholder="Find a figure or table…" aria-label="Find a figure or table" hidden>
+    <div id="figures-list"></div>
+  </div>
 </aside>
 
 <aside id="notes" aria-label="Highlights and notes" hidden>
@@ -455,6 +525,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=42"></script>
+<script type="module" src="/static/app.js?v=45"></script>
 </body>
 </html>

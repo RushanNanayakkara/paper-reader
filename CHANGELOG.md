@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.0 (2026-12-20)
+
+- **Find in the document.** `Ctrl` + `F` (`Cmd` + `F` on macOS), or **Find** in the top bar, searches the whole text,
+  ignoring case and line breaks. All matches are marked and the current one is outlined; `Enter` and `Shift` + `Enter`
+  (or `F3`) step through them.
+- **Figures tab.** The Topics panel has a second tab listing every figure and table caption with its page and, in
+  PDFs, a picture of the figure or table. Filter by figures or tables and click one to jump to it.
+- **Paper map.** A strip down the right edge shows the whole document: pages, section starts, figures and tables,
+  highlights, bookmarks, search matches, the reading position and what's on screen. Hover for the section and page,
+  click or drag to go there; `M` or **Map** hides it.
+- Jumping to a spot (from the panel, a search or an agent) now keeps it clear of open side panels.
+
 ## 1.11.0 (2026-12-20)
 
 - **Paper Reader updates itself.** When a new version is out, click **Update and restart**: it downloads the version
