@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0 (2026-12-21)
+
+- **Read it yourself.** Untick **Read aloud** in the player bar (or press `V`) to turn the voice off. The current
+  sentence stays highlighted and moves only when you move it: arrow keys, `Space` / `Shift` + `Space`, the ⏮ ⏭
+  buttons or a click on a line. Your place is remembered for **Continue reading**, and the setting is kept between
+  sessions. Turn the voice back on to have it read from where you are.
+
 ## 1.13.0 (2026-12-20)
 
 - **Pictures in Word documents.** Pictures now show in place instead of an "[image]" note, on a white background

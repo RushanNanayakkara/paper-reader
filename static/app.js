@@ -85,6 +85,10 @@ async function openDoc(name, load) {
   if (!sentences.length) nowEl.textContent = mode === "pdf"
     ? "No readable text found (the PDF may be a scanned image)."
     : "No readable text found in this file.";
+  else if (!voiceOn) {
+    highlight(0, 0);
+    nowEl.innerHTML = '<span class="hint">Voice is off. Use → and ← (or Space and Shift+Space) to move the reading point, or click a line.</span>';
+  }
   await bmLoad();
   bmPrompt();
 }
@@ -744,8 +748,38 @@ function trimCache() {
   }
 }
 
+// Voice off: you read yourself. Moving (arrows, Space, ⏮ ⏭, clicking a line, Topics, bookmarks) only moves the
+// reading point, which is highlighted and remembered like the spoken position.
+let voiceOn = store.get("voiceOn", "1") === "1";
+function movePoint(i) {
+  if (!sentences.length) return;
+  i = Math.max(0, Math.min(i, sentences.length - 1));
+  playing = false; token++; audio.pause(); setPlayIcon();
+  cur = i;
+  highlight(i, 0);
+  scrollToSentence(i);
+  updateStatus();
+  bmNoteProgress();
+}
+function setVoiceOn(on) {
+  voiceOn = on;
+  store.set("voiceOn", on ? "1" : "0");
+  document.body.classList.toggle("self-read", !on);
+  $("voiceon").checked = on;
+  playBtn.hidden = !on;
+  voiceSel.disabled = speedIn.disabled = !on;
+  $("prev").title = on ? "Previous sentence (←)" : "Previous sentence (← or Shift+Space)";
+  $("next").title = on ? "Next sentence (→)" : "Next sentence (→ or Space)";
+  if (!on && sentences.length) {
+    if (playing) { playing = false; token++; audio.pause(); setPlayIcon(); bmSave(); }
+    movePoint(cur);
+  }
+}
+$("voiceon").onchange = (e) => setVoiceOn(e.target.checked);
+
 async function playFrom(i) {
   if (!sentences.length) return;
+  if (!voiceOn) return movePoint(i);
   i = Math.max(0, Math.min(i, sentences.length - 1));
   while (i + 1 < sentences.length && !speakable(sentences[i])) i++; // a sentence that's all brackets
   const my = ++token;
@@ -794,7 +828,7 @@ audio.addEventListener("ended", () => {
 });
 
 function togglePlay() {
-  if (!sentences.length) return;
+  if (!sentences.length || !voiceOn) return;
   if (playing) { playing = false; token++; audio.pause(); setPlayIcon(); bmSave(); return; }
   if (audio.src && audio.currentTime > 0 && !audio.ended && audio.dataset.idx == cur && audio.dataset.key === keyFor(cur)) {
     playing = true; audio.play(); setPlayIcon(); tick();
@@ -920,8 +954,10 @@ document.addEventListener("keydown", (e) => {
   if ((k === "w" || k === "W") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return setZoom(zoom === "fit" ? 1 : "fit"); }
   if (e.code === "KeyT" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); return showTopicsPanel($("topics").hidden); }
   if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); return showMap(!mapOn); }
+  if (e.code === "KeyV" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { e.preventDefault(); return setVoiceOn(!voiceOn); }
   if (!sentences.length) return;
-  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  if (e.code === "Space" && !voiceOn) { e.preventDefault(); movePoint(cur + (e.shiftKey ? -1 : 1)); }
+  else if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   else if (e.code === "ArrowRight") { e.preventDefault(); playFrom(cur + 1); }
   else if (e.code === "ArrowLeft") { e.preventDefault(); playFrom(cur - 1); }
   else if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.shiftKey ? bmNext() : bmToggle(); }
@@ -1334,6 +1370,7 @@ async function loadVoices() {
 speedIn.value = store.get("speed", "1");
 skipCit.checked = store.get("skipcit", "1") === "1";
 skipBr.checked = store.get("skipbr", "0") === "1";
+setVoiceOn(voiceOn);
 $("speedv").textContent = (+speedIn.value).toFixed(2) + "×";
 
 // ---------- first launch: voice model download ----------

@@ -142,6 +142,7 @@
   @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(194, 65, 12, .25); } }
   .ctl { display: flex; align-items: center; gap: 6px; color: var(--muted); }
   .ctl input[type=range] { width: 90px; }
+  body.self-read .ctl:has(#voice), body.self-read .ctl:has(#speed), body.self-read .ctl:has(#skipcit), body.self-read .ctl:has(#skipbr) { opacity: .45; }
   #now { margin-top: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
   .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; }
@@ -525,6 +526,7 @@
     <button id="play" class="primary" title="Play / pause (Space)">▶</button>
     <button id="next" title="Next sentence (→)">⏭</button>
     <button id="bmbtn" title="Bookmark (B)" aria-haspopup="menu" aria-expanded="false"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M2 1.5h10v13l-5-3.6-5 3.6z" fill="var(--bmfill, none)" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+    <label class="ctl" title="Turn the voice off to read yourself: arrows and Space move the reading point (V)"><input id="voiceon" type="checkbox" checked> Read aloud</label>
     <label class="ctl">Voice <select id="voice"></select></label>
     <label class="ctl">Speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1"><span id="speedv">1.00×</span></label>
     <label class="ctl"><input id="skipcit" type="checkbox" checked> Skip citations</label>
@@ -534,6 +536,6 @@
   <div id="now"><span class="hint">Click any line in the paper to start reading from there.</span></div>
 </div>
 
-<script type="module" src="/static/app.js?v=47"></script>
+<script type="module" src="/static/app.js?v=48"></script>
 </body>
 </html>
