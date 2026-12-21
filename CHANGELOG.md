@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.1 (2026-12-21)
+
+- With the voice off, `↑` and `↓` now move the reading point too, like `←` and `→`.
+- Fixed: after clicking **Read aloud**, **Skip citations** or **Skip brackets**, the arrow keys and `Space` went to
+  the tick box instead of the reader, so the page scrolled and the reading point stayed put.
+
 ## 1.14.0 (2026-12-21)
 
 - **Read it yourself.** Untick **Read aloud** in the player bar (or press `V`) to turn the voice off. The current

@@ -87,7 +87,7 @@ async function openDoc(name, load) {
     : "No readable text found in this file.";
   else if (!voiceOn) {
     highlight(0, 0);
-    nowEl.innerHTML = '<span class="hint">Voice is off. Use → and ← (or Space and Shift+Space) to move the reading point, or click a line.</span>';
+    nowEl.innerHTML = '<span class="hint">Voice is off. Use the arrow keys (or Space and Shift+Space) to move the reading point, or click a line.</span>';
   }
   await bmLoad();
   bmPrompt();
@@ -768,14 +768,18 @@ function setVoiceOn(on) {
   $("voiceon").checked = on;
   playBtn.hidden = !on;
   voiceSel.disabled = speedIn.disabled = !on;
-  $("prev").title = on ? "Previous sentence (←)" : "Previous sentence (← or Shift+Space)";
-  $("next").title = on ? "Next sentence (→)" : "Next sentence (→ or Space)";
+  $("prev").title = on ? "Previous sentence (←)" : "Previous sentence (←, ↑ or Shift+Space)";
+  $("next").title = on ? "Next sentence (→)" : "Next sentence (→, ↓ or Space)";
   if (!on && sentences.length) {
     if (playing) { playing = false; token++; audio.pause(); setPlayIcon(); bmSave(); }
     movePoint(cur);
   }
 }
 $("voiceon").onchange = (e) => setVoiceOn(e.target.checked);
+// A tick box clicked with the mouse keeps the keyboard focus, which would send the arrow keys and Space to it instead
+// of the reader. Hand the focus back to the page; keyboard users (Tab) keep it, as their focus is visible.
+for (const id of ["voiceon", "skipcit", "skipbr"])
+  $(id).addEventListener("change", (e) => { if (!e.target.matches(":focus-visible")) e.target.blur(); });
 
 async function playFrom(i) {
   if (!sentences.length) return;
@@ -958,6 +962,9 @@ document.addEventListener("keydown", (e) => {
   if (!sentences.length) return;
   if (e.code === "Space" && !voiceOn) { e.preventDefault(); movePoint(cur + (e.shiftKey ? -1 : 1)); }
   else if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  else if ((e.code === "ArrowDown" || e.code === "ArrowUp") && !voiceOn && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault(); movePoint(cur + (e.code === "ArrowDown" ? 1 : -1)); // voice off: up / down move the reading point
+  }
   else if (e.code === "ArrowRight") { e.preventDefault(); playFrom(cur + 1); }
   else if (e.code === "ArrowLeft") { e.preventDefault(); playFrom(cur - 1); }
   else if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.shiftKey ? bmNext() : bmToggle(); }

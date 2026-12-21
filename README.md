@@ -57,7 +57,7 @@ Closing the window quits the app.
 |---|---|
 | `Space` | Play / pause (with the voice off: next sentence; `Shift` + `Space` for the previous one) |
 | `V` | Turn the voice on or off (read it yourself) |
-| `←` `→` | Previous / next sentence |
+| `←` `→` | Previous / next sentence (with the voice off, `↑` `↓` too) |
 | `+` `-` `0` | Zoom in / out / reset |
 | `W` | Fit to window width |
 | `Ctrl` + mouse wheel | Zoom |
@@ -98,9 +98,10 @@ phrase split across lines or pages is still found. Every match is marked, the cu
 shows how many there are.
 
 **Reading without the voice:** untick **Read aloud** in the player bar (or press `V`) to read at your own pace. The
-reading point stays highlighted and moves only when you do: `→` / `←`, `Space` / `Shift` + `Space`, ⏭ / ⏮, or a
+reading point stays highlighted and moves only when you do: the arrow keys, `Space` / `Shift` + `Space`, ⏭ / ⏮, or a
 click on any line. Topics, bookmarks and **Continue reading** move it too, and your place is remembered as it is
-when listening. Tick **Read aloud** again (or press `V`) and press play to have the rest read from that point.
+when listening. (`↑` and `↓` move the reading point only while the voice is off; to scroll, use the mouse wheel,
+`Page Up` / `Page Down` or the paper map.) Tick **Read aloud** again (or press `V`) and press play to have the rest read from that point.
 
 **Paper map:** a thin strip down the right edge shows the whole document at once: pages, section starts, figures (blue)
 and tables (green), your highlights, bookmarks, search matches, where the voice is reading and the part on screen.
