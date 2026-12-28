@@ -43,7 +43,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.14.1"
+VERSION = "1.15.0"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -667,15 +667,28 @@ def doc_ack(doc_id: str, ack: AckIn):
     return {"ok": True}
 
 
-# Questions for the open page: go to a place in the document, or list its sections and figures.
+# Questions for the open page: go to a place in the document, list its sections and figures, or
+# add, list and remove highlights and comments.
 _asks: "OrderedDict[str, dict]" = OrderedDict()
 
 
+class AnnotIn(BaseModel):
+    quote: str | None = Field(None, max_length=5000)
+    comment: str | None = Field(None, max_length=5000)
+    color: str = Field("yellow", pattern="^(yellow|red|green|blue|purple)$")
+    page: int | None = Field(None, ge=1)
+    occurrence: int | None = Field(None, ge=1)
+
+
 class AskIn(BaseModel):
-    what: str = Field(pattern="^(goto|contents)$")
+    what: str = Field(pattern="^(goto|contents|annotate|annotations|unannotate)$")
     target: str | None = Field(None, max_length=500)
     kind: str = Field("auto", pattern="^(auto|section|figure|table|page|text)$")
     read: bool = False
+    items: list[AnnotIn] = Field(default_factory=list, max_length=100)
+    ids: list[str] = Field(default_factory=list, max_length=500)
+    document: str | None = Field(None, max_length=500)
+    by: str | None = Field(None, max_length=200)
 
 
 class AnswerIn(BaseModel):
@@ -690,7 +703,7 @@ async def ask(a: AskIn, request: Request):
     _asks[rid] = {"answer": None}
     while len(_asks) > 20:
         _asks.popitem(last=False)
-    sent = _push({"type": "ask", "req": rid, "what": a.what, "target": a.target, "kind": a.kind, "read": a.read})
+    sent = _push({"type": "ask", "req": rid, **a.model_dump()})
     return {"req": rid, "sent_to_open_page": bool(sent)}
 
 

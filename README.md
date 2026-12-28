@@ -123,7 +123,7 @@ Scanned PDFs (images of pages with no text layer) can't be read.
 ## Let AI agents use it (MCP)
 
 `mcp_server.py` is a [Model Context Protocol](https://modelcontextprotocol.io) server that uses only
-the Python standard library. It gives agents five tools:
+the Python standard library. It gives agents eight tools:
 
 | Tool | What it does |
 |---|---|
@@ -131,9 +131,18 @@ the Python standard library. It gives agents five tools:
 | `read_text` | Show and read text the agent provides (Markdown or plain). |
 | `go_to` | Show a place in the open document: a section ("Methodology", "3.2"), a figure or table ("Figure 2.1", or a description such as "the architecture diagram"), a page ("page 40") or a phrase. It scrolls there and outlines it for a few seconds. |
 | `list_contents` | List the open document's sections (with pages) and figure and table captions. |
+| `annotate` | Highlight text in the open PDF and attach comments, or pin a note to a page. The agent quotes the words to mark; Paper Reader finds them (ignoring case, spacing, punctuation and line breaks) and reports each item that it couldn't place. |
+| `list_annotations` | List the open PDF's highlights and notes, with who made each one. |
+| `remove_annotations` | Remove highlights and notes an agent made. |
 | `control_playback` | `play`, `pause`, `next`, `previous`, `stop`. |
 
 If Paper Reader isn't running, the MCP server starts it and the document appears in its window.
+
+**What agents can mark up:** highlights and notes from an agent appear straight away, labelled with its name
+(for example "Claude Code") in the Notes panel and in a saved annotated copy, and they're saved with your own. Each
+change offers **Undo** in the Notes panel. An agent can remove only what an agent added: never your own highlights
+and notes, and never one of its own that you've since edited or recoloured, which then counts as yours. Agents can
+also read your highlights and notes, so they can answer questions about them. This works for PDFs only.
 
 **Setup:** in Paper Reader, click **Agents**. It shows the exact command for Claude Code, and the
 JSON for other MCP clients such as Claude Desktop, with the paths for your installation filled in,

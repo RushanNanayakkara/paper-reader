@@ -1,13 +1,13 @@
 ---
 name: paper-reader
-description: Read research papers, drafts, notes and agent-written text aloud in Paper Reader, a local text-to-speech app with line highlighting. Use when the user wants to listen to a PDF, Word (.docx), Markdown or text file, hear a specific section ("read me section 4.3"), have a summary or explanation read aloud, or pause, resume or skip while listening.
+description: Read research papers, drafts, notes and agent-written text aloud in Paper Reader, a local text-to-speech app with line highlighting, and highlight and comment on PDFs there. Use when the user wants to listen to a PDF, Word (.docx), Markdown or text file, hear a specific section ("read me section 4.3"), have a summary or explanation read aloud, pause, resume or skip while listening, or have you mark up or review a PDF with highlights and comments.
 ---
 
 # Paper Reader
 
 Paper Reader is a desktop app on the user's own computer. It shows a document, reads it aloud with a
 natural voice that runs locally, and highlights the line being spoken. Its MCP server (`paper-reader`)
-gives you five tools. Nothing leaves the user's machine.
+gives you eight tools. Nothing leaves the user's machine.
 
 ## When to use it
 
@@ -16,6 +16,8 @@ gives you five tools. Nothing leaves the user's machine.
 - The user wants to hear **part** of a file: a section, heading or passage.
 - The user wants something **you wrote** read aloud: a summary, an explanation, a rewritten paragraph.
 - The user wants to **control playback** of what's already open: pause, resume, next or previous sentence, stop.
+- The user wants you to **mark up a PDF**: "highlight the key claims", "comment on the weak arguments",
+  "review chapter 3 and leave notes". Or wants to know what **they** marked: "what did I highlight?"
 
 Don't use it just to read a file for yourself. Use your normal file tools for that.
 
@@ -27,6 +29,9 @@ Don't use it just to read a file for yourself. Use your normal file tools for th
 | `read_text` | Text you provide | `text`, optional `title`, `format` (`markdown` default or `text`), `go_to`, `autoplay` |
 | `go_to` | Show a place in the open document | `target`, optional `kind` (`auto`, `section`, `figure`, `table`, `page`, `text`), `read` |
 | `list_contents` | The open document's sections and figure/table captions | none |
+| `annotate` | Highlight and comment on the open PDF | `items`: list of `{quote, comment, color, page, occurrence}`, optional `document` |
+| `list_annotations` | The open PDF's highlights and notes, the user's included | none |
+| `remove_annotations` | Remove highlights and notes you added | `ids` |
 | `control_playback` | The open document | `action`: `play`, `pause`, `next`, `previous`, `stop` |
 
 ## How to use it well
@@ -49,11 +54,24 @@ Don't use it just to read a file for yourself. Use your normal file tools for th
    symbols you want spoken, avoid long tables, and give it a short `title`.
 5. **Don't send whole papers through `read_text`.** If the content is already a file, open the file:
    PDFs keep their layout and the user's highlights, notes and bookmarks.
-6. **Keep control calls simple.** "Pause" → `control_playback` with `pause`. "Go back" → `previous`.
+6. **Mark up PDFs by quoting.** Read the document's text yourself first (your own file tools), then call
+   `annotate` with the exact words to highlight as `quote` and your remark as `comment`. Case, spacing,
+   punctuation and line breaks don't matter, but the words must be the document's own: don't paraphrase.
+   A whole sentence is usually unique; for a short phrase that appears often, add `page` (the PDF's own
+   page count, from 1) and `occurrence`. For a remark about a page as a whole, give `page` and `comment`
+   with no `quote`. Send many items in one call; each is reported separately, so retry only the ones
+   marked FAILED. Pass `document` (the file name) so nothing lands on the wrong file if the user has
+   switched. Pick colours with a meaning and tell the user what they mean (say, red for problems, green
+   for strengths). Only annotate when the user asks, and keep comments short.
+7. **The user's notes are theirs.** `list_annotations` shows who made each item. `remove_annotations`
+   removes only items an agent added and the user hasn't changed; the user's own can't be removed by you.
+   Every change you make shows an Undo button to the user.
+8. **Keep control calls simple.** "Pause" → `control_playback` with `pause`. "Go back" → `previous`.
    "Start over" → `stop`, then `play`.
 
 ## Limits
 
+- Highlights and comments work on PDFs only, not Word, Markdown or text.
 - Scanned PDFs (page images with no text layer) can't be read. Tell the user if the document comes up empty.
 - Only English voices are available.
 - Paper Reader must be installed. If the tools are missing or a call fails because the app can't be
@@ -71,4 +89,8 @@ Don't use it just to read a file for yourself. Use your normal file tools for th
 - "Summarise this paper and read the summary to me" → write the summary, then `read_text` with
   `title: "Summary: <paper title>"`, `autoplay: true`.
 - "Open the related-work PDF, I'll listen later" → `open_document`, no autoplay.
+- "Highlight the main contributions in this paper and comment on each" (paper open) → read the PDF,
+  then `annotate` with one item per contribution: `quote` (its sentence), `comment`, `color: "green"`.
+- "What did I highlight in chapter 2?" → `list_annotations`, then answer from the items on those pages.
+- "Remove your comments" → `list_annotations`, then `remove_annotations` with the ids of yours.
 - "Pause" → `control_playback` with `action: "pause"`.

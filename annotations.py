@@ -76,6 +76,8 @@ def _common(item: dict, subtype: str, rect, rgb) -> DictionaryObject:
         NameObject("/M"): TextStringObject(_pdf_date()),
         NameObject("/NM"): TextStringObject("paper-reader-" + str(item.get("id", ""))[:64]),
     })
+    if item.get("by"):  # made by an agent: other readers show this as the author
+        annot[NameObject("/T")] = TextStringObject(str(item["by"])[:60])
     comment = str(item.get("comment") or "").strip()
     if comment:
         annot[NameObject("/Contents")] = TextStringObject(comment[:20000])

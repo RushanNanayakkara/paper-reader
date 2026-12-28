@@ -1261,10 +1261,14 @@ function contentsText() {
   return out.join("\n");
 }
 
-function answerAsk(m) {
+async function answerAsk(m) {
   let ans;
   try {
-    ans = m.what === "contents" ? { ok: true, message: contentsText() } : navigate(m.target, m.kind, m.read);
+    ans = m.what === "contents" ? { ok: true, message: contentsText() }
+      : m.what === "annotate" ? await agentAnnotate(m)
+      : m.what === "annotations" ? agentListAnnots(m)
+      : m.what === "unannotate" ? await agentRemoveAnnots(m)
+      : navigate(m.target, m.kind, m.read);
   } catch (err) { ans = { ok: false, message: "Paper Reader hit an error: " + (err.message || err) }; }
   if (ans.ok && m.what === "goto") nowEl.textContent = ans.message;
   fetch(`/api/ask/${m.req}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ans) }).catch(() => {});
@@ -1294,7 +1298,8 @@ async function loadPushedDoc(id) {
     }
     let note = null, found = null;
     if (meta.go_to && sentences.length) {
-      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))); // let the layout settle before scrolling
+      // Let the layout settle before scrolling. A minimised or hidden window doesn't draw frames, so don't wait for one.
+      await new Promise((r) => { const t = setTimeout(r, 150); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r, 50); }); });
       const r = navigate(meta.go_to, meta.go_to_kind || "auto", false);
       if (r.ok) found = r.message; else note = r.message + " Starting from the top.";
     } else if (meta.start_at && sentences.length) {
@@ -1707,7 +1712,7 @@ document.addEventListener("pointerup", (e) => {
 viewer.addEventListener("click", (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 // ----- creating, changing, deleting -----
-function addHighlight(parts, color) {
+function highlightItems(parts, extra) {
   const byPage = new Map(); // a PDF annotation belongs to one page, so split selections across pages
   for (const pt of parts) {
     const p = lines[pt.li].page;
@@ -1716,11 +1721,14 @@ function addHighlight(parts, color) {
   }
   const made = [];
   for (const [page, ps] of byPage) {
-    const a = { id: newId(), type: "highlight", page, color, text: partsText(ps), comment: "", created: Date.now(),
-      quads: ps.map(({ li, s, e }) => lineBox(lines[li], s, e).map((v) => Math.round(v * 100) / 100)) };
-    annots.push(a);
-    made.push(a);
+    made.push({ id: newId(), type: "highlight", page, text: partsText(ps), comment: "", created: Date.now(), ...extra,
+      quads: ps.map(({ li, s, e }) => lineBox(lines[li], s, e).map((v) => Math.round(v * 100) / 100)) });
   }
+  return made;
+}
+function addHighlight(parts, color) {
+  const made = highlightItems(parts, { color });
+  annots.push(...made);
   lastColor = color;
   store.set("hlColor", color);
   annotsChanged();
@@ -1840,6 +1848,7 @@ swatches($("annpop-colors"), (c) => {
   const a = findAnnot(popId);
   if (!a) return;
   a.color = c;
+  if (a.by) a.edited = true;
   if (a.type === "highlight") { lastColor = c; store.set("hlColor", c); }
   markSwatch(c);
   annotsChanged();
@@ -1852,7 +1861,7 @@ function openPopover(id, focus = true) {
   closePopover();
   popId = id;
   const pop = $("annpop");
-  $("annpop-kind").textContent = a.type === "note" ? `Note · page ${a.page}` : `Highlight · page ${a.page}`;
+  $("annpop-kind").textContent = (a.type === "note" ? `Note · page ${a.page}` : `Highlight · page ${a.page}`) + (a.by ? ` · ${a.by}` : "");
   $("annpop-text").value = a.comment || "";
   $("annpop-read").hidden = a.type !== "highlight";
   $("annpop-copy").hidden = a.type !== "highlight" || !a.text;
@@ -1880,6 +1889,7 @@ $("annpop-text").addEventListener("input", (e) => {
   const a = findAnnot(popId);
   if (!a) return;
   a.comment = e.target.value;
+  if (a.by) a.edited = true; // it holds the user's words now, so an agent can't delete it
   annotsChanged(false);
 });
 $("annpop-text").addEventListener("keydown", (e) => {
@@ -1976,7 +1986,7 @@ function renderNotesList() {
     item.append(b, del);
     const meta = document.createElement("div");
     meta.className = "meta";
-    meta.textContent = `Page ${a.page} · ${a.type === "note" ? "Note" : "Highlight"}`;
+    meta.textContent = `Page ${a.page} · ${a.type === "note" ? "Note" : "Highlight"}${a.by ? ` · ${a.by}` : ""}`;
     b.append(meta);
     if (a.type === "highlight" && a.text) {
       const q = document.createElement("div");
@@ -2035,18 +2045,22 @@ async function saveAnnots(key, items) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     // keep an "Undo" offer on screen until the next change replaces it
     if (key === docKey && !$("notes-saved").querySelector(".linkbtn")) setSaved(items.length ? "Saved" : "");
+    return true;
   } catch {
     if (key === docKey) setSaved("Couldn't save your notes. They're kept while this window is open.");
+    return false;
   }
 }
 async function flushAnnots() {
-  if (!annotTimer) return;
+  if (!annotTimer) return !!docKey;
   clearTimeout(annotTimer);
   annotTimer = 0;
-  if (docKey) await saveAnnots(docKey, annots);
+  return docKey ? await saveAnnots(docKey, annots) : false;
 }
 window.addEventListener("pagehide", () => { flushAnnots(); });
+let annotsReady = false; // the open PDF's saved notes are loaded, so an agent may add to them
 function resetAnnots() {
+  annotsReady = false;
   hideSelBar(); hideCtx();
   popId = null; $("annpop").hidden = true;
   annots = []; docKey = null; pdfBytes = null; pdfName = ""; pageVps = []; pageLines = [];
@@ -2063,8 +2077,147 @@ async function loadAnnots() {
       if (d.error) setSaved(d.error);
     } catch {}
   }
+  annotsReady = true;
   renderAnnots();
   if (annots.length) setSaved(`${annots.length} saved note${annots.length > 1 ? "s" : ""} restored.`);
+}
+
+// ----- highlights and comments made by an agent (mcp_server.py) -----
+// An agent quotes the text to mark; its place on the page is worked out here. Items it makes carry `by` (the agent's
+// name). It can remove those again, but never the user's own, nor one the user has since changed (`edited`).
+let quoteIndex = null; // { src, text, li: [], ch: [] }: the document's letters and digits only, and where each one sits
+const lettersOf = (c) => c.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+function buildQuoteIndex() {
+  if (quoteIndex?.src === lines) return quoteIndex;
+  const li = [], ch = [];
+  let text = "";
+  lines.forEach((ln, i) => {
+    for (let k = 0; k < ln.text.length; k++) {
+      const t = lettersOf(ln.text[k]); // "ﬁ" gives two letters from one character
+      for (let n = 0; n < t.length; n++) { li.push(i); ch.push(k); }
+      text += t;
+    }
+  });
+  return (quoteIndex = { src: lines, text, li, ch });
+}
+// Every place a quote appears as whole words. Case, spacing, punctuation, ligatures and line-end hyphens don't matter.
+function findQuote(quote, page) {
+  const q = [...String(quote).split("")].map(lettersOf).join(""), ix = buildQuoteIndex(), hits = [];
+  if (!q) return hits;
+  const solid = (s) => s !== undefined && lettersOf(s) !== "";
+  for (let at = ix.text.indexOf(q); at >= 0; at = ix.text.indexOf(q, at + 1)) {
+    const z = at + q.length - 1, a = { li: ix.li[at], ch: ix.ch[at] }, b = { li: ix.li[z], ch: ix.ch[z] + 1 };
+    if (solid(lines[a.li].text[a.ch - 1]) || solid(lines[b.li].text[b.ch])) continue; // inside a longer word
+    if (page && lines[a.li].page !== page) continue;
+    hits.push({ a, b, page: lines[a.li].page });
+  }
+  return hits;
+}
+function agentDocProblem(m) {
+  if (!mode) return "No document is open in Paper Reader.";
+  if (mode !== "pdf") return "Highlights and comments work on PDFs only, and the open document isn't a PDF.";
+  if (!annotsReady) return "The document is still loading. Try again in a moment.";
+  const open = $("filename").textContent;
+  if (m.document && m.document.toLowerCase() !== open.toLowerCase())
+    return `The open document is "${open}", not "${m.document}". Nothing was changed.`;
+  return "";
+}
+const colorHex = (name) => HL_COLORS.find(([, n]) => n.toLowerCase() === name)?.[0] || HL_COLORS[0][0];
+const colorName = (hex) => (HL_COLORS.find(([c]) => c === hex)?.[1] || "other").toLowerCase();
+const clip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+
+async function agentAnnotate(m) {
+  const bad = agentDocProblem(m);
+  if (bad) return { ok: false, message: bad };
+  const by = clip(m.by, 60) || "Agent", made = [], out = [];
+  (m.items || []).forEach((it, k) => {
+    const say = (t) => out.push(`${k + 1}. ${t}`);
+    const comment = String(it.comment || "").trim(), color = colorHex(it.color), page = it.page || 0;
+    if (page && !pageVps[page]) return say(`FAILED: there is no page ${page} (the PDF has ${pdfDoc.numPages}).`);
+    const base = { color, comment, by, created: Date.now() };
+    if (!it.quote) { // a note for the whole page, stacked down the right margin
+      if (!page || !comment) return say("FAILED: give a quote to highlight, or a page and a comment for a page note.");
+      if (annots.some((a) => a.by && a.type === "note" && a.page === page && a.comment === comment)) return say(`Already there: the same note on page ${page}.`);
+      const n = annots.filter((a) => a.by && a.type === "note" && a.page === page).length;
+      const a = { id: newId(), type: "note", page, point: pctToPdf(page, 94, 4 + (n % 28) * 3.2).map((v) => Math.round(v * 100) / 100), ...base };
+      annots.push(a); made.push(a);
+      return say(`Added a note on page ${page} [id ${a.id}].`);
+    }
+    const hits = findQuote(it.quote, page), nth = it.occurrence || 0;
+    if (!hits.length) {
+      const else_ = page ? [...new Set(findQuote(it.quote).map((h) => h.page))] : [];
+      return say(`FAILED: "${clip(it.quote, 80)}" isn't in the text${page ? ` of page ${page}` : ""}.`
+        + (else_.length ? ` It is on page ${else_.slice(0, 20).join(", ")}.` : " Quote the document's exact words; a shorter quote is more likely to match."));
+    }
+    if (hits.length > 1 && !nth) return say(`FAILED: "${clip(it.quote, 80)}" appears ${hits.length} times (page ${[...new Set(hits.map((h) => h.page))].slice(0, 20).join(", ")}). Use a longer quote, or set page and occurrence.`);
+    const hit = hits[(nth || 1) - 1];
+    if (!hit) return say(`FAILED: "${clip(it.quote, 80)}" appears only ${hits.length} time${hits.length > 1 ? "s" : ""}.`);
+    const parts = [];
+    for (let li = hit.a.li; li <= hit.b.li; li++) { // exactly the quoted words (a mouse selection widens to whole words)
+      const tx = lines[li].text;
+      let s = li === hit.a.li ? hit.a.ch : 0, e = li === hit.b.li ? hit.b.ch : tx.length;
+      while (s < e && tx[s] === " ") s++;
+      while (e > s && tx[e - 1] === " ") e--;
+      if (e > s) parts.push({ li, s, e });
+    }
+    const items = highlightItems(parts, base);
+    const same = (x) => annots.some((a) => a.by && a.type === "highlight" && a.page === x.page && a.comment === x.comment && JSON.stringify(a.quads) === JSON.stringify(x.quads));
+    if (items.every((x, i) => same(i ? { ...x, comment: "" } : x))) return say(`Already there: the same highlight on page ${hit.page}.`);
+    items.forEach((x, i) => { if (i) x.comment = ""; }); // across a page break, the comment goes on the first part
+    annots.push(...items); made.push(...items);
+    say(`Highlighted on page ${items.map((x) => x.page).join(" and ")} [id ${items.map((x) => x.id).join(", ")}]: "${clip(items[0].text, 80)}"`);
+  });
+  let saved = "";
+  if (made.length) {
+    const ids = new Set(made.map((a) => a.id));
+    saved = await agentCommit(`${by} added ${made.length} item${made.length > 1 ? "s" : ""}. `,
+      () => { annots = annots.filter((a) => !ids.has(a.id)); });
+  }
+  return { ok: !out.every((l) => l.includes("FAILED")), message: `In "${$("filename").textContent}":\n${out.join("\n")}${saved}` };
+}
+function agentListAnnots(m) {
+  const bad = agentDocProblem(m);
+  if (bad) return { ok: false, message: bad };
+  const list = [...annots].sort((x, y) => annotOrder(x) - annotOrder(y));
+  if (!list.length) return { ok: true, message: `"${$("filename").textContent}" has no highlights or notes.` };
+  const out = [`"${$("filename").textContent}" has ${list.length} highlight${list.length > 1 ? "s and notes" : " or note"}:`];
+  let size = 0;
+  for (const a of list) {
+    const row = `- [id ${a.id}] page ${a.page}, ${a.type}, ${colorName(a.color)}, by ${a.by ? a.by + (a.edited ? " (changed by the user)" : "") : "the user"}`
+      + (a.text ? `: "${clip(a.text, 300)}"` : "") + (a.comment?.trim() ? ` | comment: ${clip(a.comment, 1000)}` : "");
+    if ((size += row.length) > 80000) { out.push("… (the rest is left out)"); break; }
+    out.push(row);
+  }
+  return { ok: true, message: out.join("\n") };
+}
+async function agentRemoveAnnots(m) {
+  const bad = agentDocProblem(m);
+  if (bad) return { ok: false, message: bad };
+  const mine = (a) => a.by && !a.edited, out = [], gone = [];
+  for (const id of new Set(m.ids || [])) {
+    const a = findAnnot(id);
+    if (!a) out.push(`${clip(id, 40)}: not found.`);
+    else if (!mine(a)) out.push(`${id}: kept, because ${a.by ? "the user has changed it" : "the user made it"}. Only the user can delete it.`);
+    else gone.push(a);
+  }
+  if (!gone.length) return { ok: false, message: out.join("\n") || "Nothing to remove." };
+  const ids = new Set(gone.map((a) => a.id));
+  if (ids.has(popId)) { popId = null; $("annpop").hidden = true; }
+  annots = annots.filter((a) => !ids.has(a.id));
+  const saved = await agentCommit(`${clip(m.by, 60) || "Agent"} removed ${gone.length} item${gone.length > 1 ? "s" : ""}. `, () => { annots.push(...gone); });
+  return { ok: true, message: [`Removed ${gone.length}.`, ...out].join("\n") + saved };
+}
+// Show and save an agent's change, tell the user, and offer Undo in the Notes panel.
+async function agentCommit(text, revert) {
+  const key = docKey, undo = document.createElement("button");
+  annotsChanged();
+  undo.type = "button";
+  undo.className = "linkbtn";
+  undo.textContent = "Undo";
+  undo.onclick = () => { if (key !== docKey) return; revert(); undo.remove(); annotsChanged(); };
+  $("notes-saved").replaceChildren(text, undo);
+  if (!playing) nowEl.textContent = text + "Open Notes to see or undo it.";
+  return (await flushAnnots()) ? "" : "\nNote: this is on screen but couldn't be saved, so it will be lost when the window closes.";
 }
 
 // ----- "Save annotated copy": writes the annotations into a new PDF (the original is never changed) -----

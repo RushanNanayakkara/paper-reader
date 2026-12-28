@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.15.0 (2026-12-28)
+
+- **Agents can highlight and comment on PDFs.** Three new agent tools: `annotate` highlights words the agent
+  quotes and attaches its comments, or pins a note to a page; `list_annotations` reads the PDF's highlights and
+  notes, yours included; `remove_annotations` removes ones an agent added. An agent's marks appear at once, are
+  labelled with its name in the Notes panel and in saved annotated copies, and come with **Undo**. An agent can't
+  remove your own highlights and notes, nor its own once you've edited or recoloured them.
+- Fixed: when an agent opened a document at a section, figure or page while Paper Reader's window was minimised,
+  the agent was told the document hadn't loaded.
+
 ## 1.14.1 (2026-12-21)
 
 - With the voice off, `↑` and `↓` now move the reading point too, like `←` and `→`.

@@ -11,6 +11,9 @@ Tools
   read_text         show and read text the agent provides (Markdown or plain text)
   go_to             show a section, figure, table, page or phrase in the open document
   list_contents     the open document's sections and figure/table captions
+  annotate          highlight quoted text in the open PDF and attach comments, or pin page notes
+  list_annotations  the open PDF's highlights and notes, the user's included
+  remove_annotations  remove highlights and notes an agent made (never the user's)
   control_playback  play / pause / next / previous / stop in the open page
 
 If Paper Reader isn't running, the app is started (it opens its own window) and the
@@ -27,7 +30,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = "1.14.1"
+VERSION = "1.15.0"
 ROOT = Path(__file__).resolve().parent
 BASE = "http://127.0.0.1:8765"
 MAX_BYTES = 60 * 1024 * 1024
@@ -250,6 +253,51 @@ def tool_list_contents(args):
     return ask_page({"what": "contents"})
 
 
+COLORS = ("yellow", "red", "green", "blue", "purple")
+client_name = "Agent"  # from the client's initialize message; shown next to what it adds
+
+
+def _whole(v, what):
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or v < 1:
+        raise ToolError(f"{what} must be a whole number, 1 or more")
+    return int(v)
+
+
+def tool_annotate(args):
+    items = args.get("items")
+    if not isinstance(items, list) or not items:
+        raise ToolError("items is required: a list of highlights and notes to add")
+    if len(items) > 100:
+        raise ToolError("Too many items; send at most 100 at a time.")
+    out = []
+    for k, it in enumerate(items, 1):
+        if not isinstance(it, dict):
+            raise ToolError(f"item {k} must be an object")
+        color = it.get("color") or "yellow"
+        if color not in COLORS:
+            raise ToolError(f"item {k}: color must be one of: {', '.join(COLORS)}")
+        quote, comment = str(it.get("quote") or "").strip(), str(it.get("comment") or "").strip()
+        if len(quote) > 5000 or len(comment) > 5000:
+            raise ToolError(f"item {k}: quote and comment can be at most 5000 characters each")
+        out.append({"quote": quote or None, "comment": comment or None, "color": color,
+                    "page": _whole(it.get("page"), f"item {k}: page"),
+                    "occurrence": _whole(it.get("occurrence"), f"item {k}: occurrence")})
+    return ask_page({"what": "annotate", "items": out, "document": args.get("document") or None, "by": client_name})
+
+
+def tool_list_annotations(args):
+    return ask_page({"what": "annotations"})
+
+
+def tool_remove_annotations(args):
+    ids = args.get("ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 500:
+        raise ToolError("ids is required: a list of 1 to 500 ids from annotate or list_annotations")
+    return ask_page({"what": "unannotate", "ids": [str(i) for i in ids], "by": client_name})
+
+
 def tool_control_playback(args):
     action = args.get("action")
     if not app_running():
@@ -342,6 +390,59 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "annotate",
+        "title": "Highlight and comment on the open PDF",
+        "description": "Add highlights, comments and page notes to the PDF open in Paper Reader. To highlight, give the "
+                       "exact words from the document as quote (case, spacing, punctuation and line breaks don't "
+                       "matter) and optionally a comment on them. For a remark about a whole page, give page and "
+                       "comment without a quote. They appear at once, labelled with your name, and are saved with the "
+                       "user's own notes; the PDF file itself isn't changed. Use when the user asks you to mark up, "
+                       "review or comment on a document. Each item is reported separately, so retry only those that failed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array", "minItems": 1, "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "quote": {"type": "string", "description": "Text to highlight, word for word. Long enough to be unique, e.g. a sentence. Leave out for a page note."},
+                            "comment": {"type": "string", "description": "Your comment on it. Optional with a quote, required for a page note."},
+                            "color": {"type": "string", "enum": list(COLORS), "default": "yellow"},
+                            "page": {"type": "integer", "minimum": 1, "description": "The PDF's own page count, from 1. Narrows the search for quote, or places a page note."},
+                            "occurrence": {"type": "integer", "minimum": 1, "description": "Which match to use when quote appears more than once (1 = first; counted within page if page is given)."},
+                        },
+                        "additionalProperties": False,
+                    },
+                },
+                "document": {"type": "string", "description": "Optional check: the file name you expect to be open. If another document is open, nothing is added."},
+            },
+            "required": ["items"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "list_annotations",
+        "title": "List the open PDF's highlights and notes",
+        "description": "List the highlights, comments and notes on the PDF open in Paper Reader, with page, text, id and "
+                       "who made each one (the user or an agent). Use to read the user's own notes when they ask "
+                       "about them, or to find ids for remove_annotations.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "remove_annotations",
+        "title": "Remove an agent's highlights and notes",
+        "description": "Remove highlights and notes that an agent added to the open PDF. The user's own, and any "
+                       "the user has changed since, are never removed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500,
+                                   "description": "Ids from annotate or list_annotations."}},
+            "required": ["ids"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "control_playback",
         "title": "Control Paper Reader playback",
         "description": "Play, pause, skip a sentence forward or back, or stop (pause and return to the start) in the open Paper Reader window.",
@@ -354,7 +455,9 @@ TOOLS = [
     },
 ]
 HANDLERS = {"open_document": tool_open_document, "read_text": tool_read_text, "go_to": tool_go_to,
-            "list_contents": tool_list_contents, "control_playback": tool_control_playback}
+            "list_contents": tool_list_contents, "annotate": tool_annotate,
+            "list_annotations": tool_list_annotations, "remove_annotations": tool_remove_annotations,
+            "control_playback": tool_control_playback}
 
 
 # ---------------------------------------------------------------------------
@@ -366,9 +469,12 @@ def send(msg):
 
 
 def handle(req):
+    global client_name
     method, params = req.get("method"), req.get("params") or {}
     if method == "initialize":
         requested = params.get("protocolVersion")
+        info = params.get("clientInfo") or {}
+        client_name = str(info.get("title") or info.get("name") or "Agent").strip()[:60] or "Agent"
         return {
             "protocolVersion": requested if requested in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0],
             "capabilities": {"tools": {"listChanged": False}},
@@ -376,7 +482,8 @@ def handle(req):
             "instructions": "Paper Reader is the user's local read-aloud app. Use open_document to show and read "
                             "PDF, Word, Markdown and text files to the user (its go_to argument opens at a section, figure, "
                             "table or page), read_text for text you generate, go_to and list_contents to show a "
-                            "place in the open document, and control_playback to play/pause. Don't autoplay "
+                            "place in the open document, annotate to highlight and comment on the open PDF when the "
+                            "user asks for that, and control_playback to play/pause. Don't autoplay "
                             "unless the user asked to listen now.",
         }
     if method == "ping":
