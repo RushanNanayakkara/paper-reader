@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.0 (2026-12-30)
+
+- **Topics shows section numbers** ("3.2 Threat model", "A.1 Review type") for PDFs whose table of contents
+  leaves them out, taking them from the headings on the page, including chapter numbers printed on their own
+  line ("Chapter 3" above the title). Searching the Topics list by number works too.
+- Fixed: headings numbered with a letter, as in appendices ("A.1", "B.2"), weren't recognised, so they were
+  read together with the text below them.
+
 ## 1.15.1 (2026-12-30)
 
 - Fixed: run from the source code on Windows or Linux, Paper Reader's window showed Python's icon instead of

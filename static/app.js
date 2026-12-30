@@ -1045,10 +1045,19 @@ function findCaptions() {
   }
   return [...best.values()].sort((x, y) => x.i - y.i || x.li - y.li);
 }
-// "3.2 Threat model": PDF outlines often drop the number that the heading line itself carries.
+// "3.2 Threat model": PDF outlines often drop the number that the heading line itself carries, either at
+// the start of the line or on a line of its own above it ("Chapter 3" over "Methodology").
 function topicLabel(t) {
-  const m = mode === "pdf" && lines[t.li]?.text.match(/^\s*((?:\d+|[A-Z])(?:\.\d+){0,3})\.?\s+\S/);
-  return m && !t.title.trim().startsWith(m[1]) ? `${m[1]} ${t.title}` : t.title;
+  if (t.label != null) return t.label;
+  let num = null;
+  if (mode === "pdf" && t.matched !== false && lines[t.li]) {
+    num = lines[t.li].text.match(/^\s*((?:\d+|[A-Z])(?:\.\d+){0,3})\.?\s+\S/)?.[1];
+    const above = lines[t.li - 1];
+    if (!num && above && above.page === lines[t.li].page)
+      num = above.text.trim().match(/^(?:chapter|part|appendix)\s+(\d+|[A-Z]|[IVXL]+)\.?$/i)?.[1];
+  }
+  const title = t.title.trim();
+  return (t.label = num && !normT(title).startsWith(normT(num) + " ") && normT(title) !== normT(num) ? `${num} ${title}` : title);
 }
 
 const goWords = (s) => normT(s).split(" ").filter((w) => w.length > 2 && !["the", "and", "for", "with", "section", "chapter"].includes(w));
@@ -2469,7 +2478,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !bmMenu.
 // PDFs: the PDF's own table of contents (outline) when it has one, otherwise headings detected from the
 // text. Markdown: its headings. Each topic knows the sentence it starts at, so clicking one reads from there.
 const normT = (s) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
-const NUM_PREFIX = /^(?:(?:chapter|part|section|appendix)\s+)?(?:\d+(?:\s\d+){0,3}|[ivxlc]+|[a-z])\s+(?=\S)/;
+const NUM_PREFIX = /^(?:(?:chapter|part|section|appendix)\s+)?(?:(?:\d+|[a-z])(?:\s\d+){0,3}|[ivxlc]+)\s+(?=\S)/; // "3 2", "a 1", "iv"
 const stripNum = (s) => s.replace(NUM_PREFIX, "");
 let topicOpen = new Set(), topicCur = -1, topicFilter = "", topicOrder = [], topicJumpAt = 0;
 
@@ -2652,7 +2661,7 @@ function renderTopics() {
   const q = normT(topicFilter);
   let shown = 0;
   topics.forEach((t, i) => {
-    if (q ? !normT(t.title).includes(q) : !topicVisible(i)) return;
+    if (q ? !normT(topicLabel(t)).includes(q) : !topicVisible(i)) return;
     shown++;
     const row = document.createElement("div");
     row.className = `tp l${t.level}` + (i === topicCur ? " on" : "");
@@ -2675,7 +2684,7 @@ function renderTopics() {
     go.type = "button";
     go.className = "tp-go";
     const s = document.createElement("span");
-    s.textContent = t.title;
+    s.textContent = topicLabel(t);
     go.append(s);
     if (t.page) { const b = document.createElement("b"); b.textContent = t.page; b.title = "Page " + t.page; go.append(b); }
     go.onclick = () => goToTopic(i);
