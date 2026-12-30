@@ -1,5 +1,5 @@
 ; Inno Setup script for the Windows installer.
-;   iscc /DAppVersion=1.16.0 packaging\installer.iss
+;   iscc /DAppVersion=1.16.1 packaging\installer.iss
 ; Installs per user (no admin rights needed) into %LOCALAPPDATA%\Programs\Paper Reader.
 ; The downloaded voice model lives in %LOCALAPPDATA%\PaperReader and is kept on uninstall
 ; unless the user ticks the option to remove it.
@@ -65,6 +65,20 @@ Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; 
 Filename: "{app}\PaperReader.exe"; Description: "Start Paper Reader"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// An AI agent connected to Paper Reader runs paper-reader-mcp.exe from the app folder, which stops Windows
+// replacing it. Stop those copies first; the agent's client starts it again when it next needs it.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Dir: String;
+begin
+  Result := '';
+  Dir := AddBackslash(ExpandConstant('{app}'));
+  StringChangeEx(Dir, '''', '''''', True);
+  Exec('powershell.exe', '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-Process -Name paper-reader-mcp -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + Dir + ''', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and DirExists(ExpandConstant('{localappdata}\PaperReader')) then

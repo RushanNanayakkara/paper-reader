@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.1 (2026-12-30)
+
+- Fixed: on Windows, **Update and restart** didn't install the update while an AI agent was connected to
+  Paper Reader, because the agent connection runs from the app's folder and Windows won't replace a running
+  program. The app came back on the old version without saying why. Updating now stops Paper Reader's own
+  agent connections first (the agent's app starts them again when needed), and so does the installer.
+- If an update still can't be installed, Paper Reader now says so after it restarts.
+
 ## 1.16.0 (2026-12-30)
 
 - **Topics shows section numbers** ("3.2 Threat model", "A.1 Review type") for PDFs whose table of contents

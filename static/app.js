@@ -1501,8 +1501,11 @@ async function checkUpdate(force) {
     $("update-ver").textContent = u.latest;
     $("update-install").hidden = !u.can_install;
     $("update-get").classList.toggle("primary", !u.can_install);
-    if (!updating) showUpdateMsg(u.can_install ? "" : u.install_note || "");
-    if (force || store.get("updateHidden") !== u.latest) $("updatebar").hidden = false;
+    if (!updating) showUpdateMsg(!u.can_install ? u.install_note || ""
+      : u.last_failure ? `The last try to update didn't work (${u.last_failure}), so this is still ${u.current}. `
+        + "Close other programs that use Paper Reader and try again, or download the installer." : "");
+    // A failed update shows even if the user chose "Later" for this version.
+    if (force || u.last_failure || store.get("updateHidden") !== u.latest) $("updatebar").hidden = false;
   }
   return u;
 }

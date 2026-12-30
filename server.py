@@ -43,7 +43,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
 APP_ID = "paper-reader"
-VERSION = "1.16.0"
+VERSION = "1.16.1"
 HOST, PORT = "127.0.0.1", 8765
 
 FROZEN = getattr(sys, "frozen", False)  # running as a packaged app (PyInstaller)
@@ -406,7 +406,8 @@ def _self_update_info() -> dict:
         kind, reason = None, "This build has no release key."
     if kind and LAUNCH["on_quit"] is None:
         kind, reason = None, "Paper Reader can only update itself when it runs as the desktop app."
-    return {"can_install": bool(kind), "install_note": reason}
+    failed = updater.last_failure(data_dir() / "update") if kind else None
+    return {"can_install": bool(kind), "install_note": reason, "last_failure": failed}
 
 
 @app.post("/api/update/install")

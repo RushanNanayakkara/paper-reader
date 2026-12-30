@@ -15,6 +15,7 @@ import base64
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -248,6 +249,24 @@ class Updater:
                              stderr=subprocess.DEVNULL)
 
 
+def last_failure(work: Path) -> str | None:
+    """What went wrong the last time an update was applied, from the helper's log; None if it went fine."""
+    try:
+        text = (work / "update.log").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in reversed(text.splitlines()):
+        if "installer exit code" in line:
+            code = line.rsplit(" ", 1)[-1].strip()
+            return None if code == "0" else f"the installer stopped with code {code}"
+        for bad in ("installer failed", "swap failed", "stayed locked", "update skipped"):
+            if bad in line:
+                return re.sub(r"^[\d-]+ [\d:]+Z? ", "", line).strip()
+        if "swapped in the new version" in line:
+            return None
+    return None
+
+
 def _ps(s: str) -> str:
     return "'" + str(s).replace("'", "''") + "'"
 
@@ -262,6 +281,12 @@ Start-Sleep -Milliseconds 500
 """
     target = r["target"]
     exe = str(Path(target) / "PaperReader.exe")
+    # An AI agent connected to Paper Reader runs paper-reader-mcp.exe from the app folder, and Windows won't
+    # replace a running program, so stop those copies first (the agent's client starts it again when needed).
+    head += f"""$dir = {_ps(str(Path(target)) + chr(92))}
+$mcp = @(Get-Process -Name 'paper-reader-mcp' -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) }})
+if ($mcp.Count) {{ $mcp | Stop-Process -Force -ErrorAction SilentlyContinue; Note ("stopped " + $mcp.Count + " agent connection(s)"); Start-Sleep -Milliseconds 500 }}
+"""
     if r["kind"] == "win-setup":
         return head + f"""try {{
   $p = Start-Process -FilePath {_ps(r["file"])} -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait -PassThru
