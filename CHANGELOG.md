@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.1 (2026-12-30)
+
+- Fixed: run from the source code on Windows or Linux, Paper Reader's window showed Python's icon instead of
+  its own, and on Windows it was grouped with other Python windows on the taskbar.
+
 ## 1.15.0 (2026-12-28)
 
 - **Agents can highlight and comment on PDFs.** Three new agent tools: `annotate` highlights words the agent

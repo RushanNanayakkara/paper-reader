@@ -227,6 +227,18 @@ def linux_desktop_entry():
         log("couldn't write the desktop entry:", traceback.format_exc())
 
 
+def windows_app_id():
+    """Windows, run from code: give the process its own taskbar identity, so it isn't grouped under Python
+    and doesn't show Python's icon. (The packaged app gets both from PaperReader.exe.)"""
+    if FROZEN or sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PaperReader.App")
+    except Exception:
+        log("windows_app_id:", traceback.format_exc())
+
+
 # ---------------------------------------------------------------------------
 # Ways of showing the UI. Each returns True if it showed a window and blocked until it closed.
 # ---------------------------------------------------------------------------
@@ -250,7 +262,10 @@ def show_webview(url: str, data: Path, set_quit) -> bool:
         import server  # already loaded by main()
         server.LAUNCH["save_dialog"] = save_dialog
         # Keep localStorage (voice, speed, zoom...) between runs.
-        webview.start(private_mode=False, storage_path=str(data / "webview"))
+        windows_app_id()
+        # Run from code, the window would otherwise show Python's icon (the packaged app has its own).
+        icon = None if FROZEN else str(SRC_DIR / "assets" / ("icon.ico" if sys.platform == "win32" else "icon.png"))
+        webview.start(private_mode=False, storage_path=str(data / "webview"), icon=icon)
         return True
     except Exception:
         log("webview failed:", traceback.format_exc())
